@@ -82,6 +82,8 @@ class TestEffectsAndDaemon(unittest.TestCase):
                 e2.configure(effect_id=eid, color=(0, 0, 255), colorful=False)
                 e1._transition_pending = e2._transition_pending = False
                 for e in (e1, e2):
+                    e._audio.sample = lambda _now: (0.8, 0.9, [0.75] * 15)
+                    e._sys.read_cursor_norm = lambda _now: (0.5, 0.5)
                     e.on_key_press(KEY_ID_TO_INDEX["W"], now=10.0)
                 f1, f2, t = e1.render(10.05), e2.render(10.05), 10.1
                 while f1 == f2 and t < 13.5:
