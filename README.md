@@ -120,7 +120,7 @@ python -m unittest discover -s tests -v
 
 ## Credits & Acknowledgements
 
-- Windows port & studio UI by **[IИFINITE_.](https://infinite.is-a.dev)**
+- Windows port & UI by **[IИFINITE_.](https://infinite.is-a.dev)**
 - Original Linux project & protocol documentation: **[MrSchrodingers/fizz-rgb](https://github.com/MrSchrodingers/fizz-rgb)** (huge credit to the original author for reverse-engineering the K617 Fizz and building the Linux daemon, animations, and games)
 - Sinodragon per-key protocol reference: [EvanSunde/Sinodragon](https://github.com/EvanSunde/Sinodragon)
 - Reverse engineering methodology: [morluto/rea](https://github.com/morluto/rea)
