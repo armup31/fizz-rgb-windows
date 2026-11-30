@@ -1,0 +1,1394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Fizz K617</title>
+<link rel="icon" type="image/png" href="/logo.png">
+<style>
+  @font-face {
+    font-family: "Space Grotesk";
+    src: url("/fonts/SpaceGrotesk-Regular.ttf") format("truetype");
+    font-weight: 400 500;
+    font-style: normal;
+    font-display: swap;
+  }
+  @font-face {
+    font-family: "Space Grotesk";
+    src: url("/fonts/SpaceGrotesk-Bold.ttf") format("truetype");
+    font-weight: 600 700;
+    font-style: normal;
+    font-display: swap;
+  }
+  @font-face {
+    font-family: "Roboto Mono";
+    src: url("/fonts/RobotoMono-Regular.ttf") format("truetype");
+    font-weight: 400 500;
+    font-style: normal;
+    font-display: swap;
+  }
+  @font-face {
+    font-family: "Roboto Mono";
+    src: url("/fonts/RobotoMono-Bold.ttf") format("truetype");
+    font-weight: 600 700;
+    font-style: normal;
+    font-display: swap;
+  }
+  :root {
+    --bg: #111111;
+    --surface: #181818;
+    --well: #141414;
+    --control: #212121;
+    --border: #2a2a2a;
+    --border-hi: #3d3d3d;
+    --text: #ededed;
+    --muted: #848484;
+    --accent: #d93036;
+    --ok: #30a46c;
+    --warn: #d97706;
+    --font-sans: "Space Grotesk", "Segoe UI Variable", system-ui, sans-serif;
+    --mono: "Roboto Mono", "Cascadia Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  button, input, select, textarea { font-family: inherit; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 12.5px;
+    line-height: 1.35;
+    display: flex;
+    flex-direction: column;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  input[type="text"] {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #2e2e2e; border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: #444444; }
+
+  .topbar {
+    height: 44px;
+    padding: 0 14px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .topbar-left, .topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .brand img {
+    width: 22px;
+    height: 22px;
+    border-radius: 5px;
+    display: block;
+  }
+  .model-tag {
+    font-weight: 700;
+    font-size: 13.5px;
+    letter-spacing: 0.08em;
+  }
+  .divider { width: 1px; height: 16px; background: var(--border); margin: 0 2px; flex-shrink: 0; }
+  .hw-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    color: var(--muted);
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+  }
+  .led-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--warn);
+  }
+  .led-dot.on { background: var(--ok); }
+
+  .profile-bar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .dropdown {
+    position: relative;
+  }
+  .dropdown-trigger {
+    height: 28px;
+    min-width: 118px;
+    max-width: 156px;
+    padding: 0 8px 0 10px;
+    background: var(--well);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    transition: border-color 0.1s, background 0.1s;
+  }
+  .dropdown-trigger:hover, .dropdown-trigger.open {
+    border-color: var(--border-hi);
+    background: #1b1b1b;
+  }
+  .dropdown-trigger span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .dropdown-trigger svg {
+    width: 12px;
+    height: 12px;
+    color: var(--muted);
+    transition: transform 0.12s;
+  }
+  .dropdown-trigger.open svg { transform: rotate(180deg); }
+  .dropdown-menu {
+    position: absolute;
+    top: calc(100% + 5px);
+    left: 0;
+    min-width: 176px;
+    max-height: 220px;
+    overflow-y: auto;
+    background: #1b1b1b;
+    border: 1px solid var(--border-hi);
+    border-radius: 7px;
+    padding: 4px;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+    z-index: 60;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .dropdown-item {
+    height: 28px;
+    padding: 0 8px;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    text-align: left;
+  }
+  .dropdown-item:hover { background: #262626; }
+  .dropdown-item.selected { background: #251819; color: #ffffff; }
+  .dropdown-item.create-item {
+    color: var(--muted);
+    justify-content: flex-start;
+  }
+  .dropdown-item.create-item:hover { color: var(--text); background: #262626; }
+  .dropdown-sep { height: 1px; background: var(--border); margin: 3px 4px; }
+  .check-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    flex-shrink: 0;
+  }
+
+  .icon-btn, .btn {
+    height: 28px;
+    background: var(--control);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    flex-shrink: 0;
+    transition: background 0.1s, border-color 0.1s;
+  }
+  .icon-btn { width: 28px; padding: 0; color: var(--muted); }
+  .icon-btn:hover, .btn:hover { border-color: var(--border-hi); background: #282828; color: var(--text); }
+  .btn { padding: 0 10px; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { background: #c1272d; border-color: #c1272d; }
+  .icon-btn.active { background: #2c2c2c; color: var(--text); border-color: var(--border-hi); }
+  .icon-btn.power-on { color: var(--ok); }
+  .icon-btn.power-off { color: #f87171; border-color: #4c1d1d; }
+  svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+
+  input[type="text"] {
+    height: 28px;
+    padding: 0 9px;
+    background: var(--well);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    font-family: inherit;
+    font-size: 12px;
+    outline: none;
+    transition: border-color 0.12s, background 0.12s;
+  }
+  input[type="text"]::placeholder { color: #5e5e5e; }
+  input[type="text"]:focus { border-color: var(--border-hi); background: #1a1a1a; }
+
+  .stage {
+    padding: clamp(10px, 2vh, 20px) clamp(12px, 2.5vw, 24px);
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .chassis {
+    width: min(100%, 880px, calc(33vh * 2.95));
+    padding: clamp(6px, 1vw, 11px);
+    background: #171717;
+    border: 1px solid #2b2b2b;
+    border-radius: 9px;
+    box-shadow: inset 0 1px 0 #242424, 0 10px 24px rgba(0, 0, 0, 0.45);
+  }
+  .plate {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 15 / 5.05;
+    background: #090909;
+    border: 1px solid #202020;
+    border-radius: 5px;
+    user-select: none;
+    touch-action: none;
+  }
+  .key {
+    position: absolute;
+    padding: clamp(2px, 0.38vw, 5px) clamp(3px, 0.48vw, 6px);
+    background: #1f1f1f;
+    border: 1px solid #2c2c2c;
+    border-radius: 4px;
+    color: #d4d4d4;
+    font-size: clamp(8px, 0.92vw, 10.5px);
+    font-weight: 600;
+    display: flex;
+    align-items: flex-start;
+    justify-content: flex-start;
+    cursor: pointer;
+    overflow: hidden;
+  }
+  .key-cap { position: relative; z-index: 2; pointer-events: none; }
+  .key-led {
+    position: absolute;
+    left: 3px;
+    right: 3px;
+    bottom: 2px;
+    height: 3px;
+    border-radius: 2px;
+    background: #111111;
+    pointer-events: none;
+  }
+
+  .workbench {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(248px, 27vw, 310px);
+    background: var(--surface);
+  }
+  @media (max-width: 720px) {
+    .workbench { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
+    .library { border-right: none; border-bottom: 1px solid var(--border); }
+    .inspector { max-height: 35vh; }
+    .hw-status { display: none; }
+  }
+
+  .library {
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .lib-toolbar {
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .seg {
+    display: inline-flex;
+    background: var(--well);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 2px;
+    gap: 2px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .seg::-webkit-scrollbar { display: none; }
+  .seg.stretch {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    width: 100%;
+  }
+  .seg button {
+    height: 23px;
+    padding: 0 8px;
+    border: none;
+    border-radius: 3px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    white-space: nowrap;
+  }
+  @media (max-width: 900px) {
+    .lib-toolbar .seg button { padding: 0 6px; font-size: 11px; }
+  }
+  .seg button:hover { color: var(--text); }
+  .seg button.active { background: #2c2c2c; color: var(--text); }
+
+  .search-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    flex: 0 1 140px;
+    min-width: 84px;
+  }
+  .search-wrap svg {
+    position: absolute;
+    left: 8px;
+    color: var(--muted);
+    pointer-events: none;
+  }
+  .search-wrap input {
+    width: 100%;
+    padding-left: 26px;
+  }
+
+  .effect-grid {
+    padding: 10px 12px;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+    gap: 6px;
+    overflow-y: auto;
+    align-content: start;
+    flex: 1;
+    min-height: 0;
+  }
+  .eff-tile {
+    height: 33px;
+    padding: 0 9px;
+    background: var(--well);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    cursor: pointer;
+    text-align: left;
+  }
+  .eff-tile:hover { border-color: var(--border-hi); background: #1d1d1d; }
+  .eff-tile.active { border-color: var(--accent); background: #241617; }
+  .eff-tile span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .eff-tile .tag {
+    font-size: 9.5px;
+    font-family: var(--mono);
+    color: var(--muted);
+    flex-shrink: 0;
+  }
+  .eff-tile.active .tag { color: #f08084; }
+
+  .inspector {
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    overflow-y: auto;
+    min-height: 0;
+  }
+  .inspector-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .active-name {
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .keybind-group { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .kbd {
+    padding: 1px 5px;
+    border-radius: 3px;
+    background: var(--control);
+    border: 1px solid var(--border);
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--muted);
+  }
+
+  .group { display: flex; flex-direction: column; gap: 9px; }
+  .group-title {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--muted);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .slider-row { display: flex; flex-direction: column; gap: 4px; }
+  .slider-head { display: flex; justify-content: space-between; font-size: 12px; }
+  .slider-head .val { font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--muted); font-size: 11px; }
+  input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 4px;
+    background: #2c2c2c;
+    border-radius: 2px;
+    outline: none;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--text);
+    border: 1px solid #000;
+    cursor: pointer;
+  }
+  .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .swatch {
+    width: 19px;
+    height: 19px;
+    border-radius: 4px;
+    border: 1px solid #3a3a3a;
+    cursor: pointer;
+  }
+  .color-chip {
+    position: relative;
+    width: 28px;
+    height: 28px;
+    border-radius: 5px;
+    border: 1px solid var(--border-hi);
+    background: var(--well);
+    overflow: hidden;
+    cursor: pointer;
+    flex-shrink: 0;
+    display: inline-block;
+  }
+  .color-chip input[type="color"] {
+    position: absolute;
+    inset: -6px;
+    width: calc(100% + 12px);
+    height: calc(100% + 12px);
+    border: none;
+    padding: 0;
+    margin: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+  .hidden { display: none !important; }
+  .info-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+  }
+  .info-tooltip {
+    position: absolute;
+    top: calc(100% + 7px);
+    right: 0;
+    padding: 5px 9px;
+    background: #1c1c1c;
+    border: 1px solid var(--border-hi);
+    border-radius: 5px;
+    color: var(--text);
+    font-size: 11.5px;
+    font-weight: 500;
+    white-space: nowrap;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(-3px);
+    transition: opacity 0.14s ease, transform 0.14s ease;
+    z-index: 70;
+  }
+  .info-wrap:hover .info-tooltip {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  .eff-tooltip {
+    position: fixed;
+    padding: 5px 9px;
+    background: #1c1c1c;
+    border: 1px solid var(--border-hi);
+    border-radius: 5px;
+    color: var(--text);
+    font-size: 11.5px;
+    font-weight: 500;
+    max-width: 240px;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.55);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.1s ease;
+    z-index: 80;
+  }
+  .eff-tooltip.show { opacity: 1; }
+
+  .popover {
+    position: fixed;
+    top: 50px;
+    right: 14px;
+    width: 256px;
+    background: #1c1c1c;
+    border: 1px solid var(--border-hi);
+    border-radius: 8px;
+    padding: 12px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+    z-index: 50;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .profile-popover {
+    right: 150px;
+    width: 230px;
+  }
+  .setting-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12px;
+  }
+  .switch {
+    position: relative;
+    width: 34px;
+    height: 18px;
+    background: #2c2c2c;
+    border-radius: 9px;
+    border: 1px solid var(--border-hi);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .switch::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--muted);
+    transition: transform 0.14s, background 0.14s;
+  }
+  .switch.on { background: var(--accent); border-color: var(--accent); }
+  .switch.on::after { transform: translateX(16px); background: #fff; }
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand">
+        <img src="/logo.png" alt="Fizz K617">
+        <span class="model-tag">FIZZ K617</span>
+      </div>
+      <span class="divider"></span>
+      <span class="hw-status">
+        <span id="statusDot" class="led-dot"></span>
+        <span id="statusText">Connecting</span>
+      </span>
+    </div>
+    <div class="topbar-right">
+      <div class="profile-bar">
+        <div class="dropdown" id="profileDropdown">
+          <button class="dropdown-trigger" id="profileTrigger" type="button">
+            <span id="profileTriggerLabel">Create a profile</span>
+            <svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <div class="dropdown-menu hidden" id="profileMenu"></div>
+        </div>
+        <button class="icon-btn" id="btnApplyProfile" title="Apply Profile">
+          <svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+        </button>
+        <button class="icon-btn" id="btnSaveProfile" title="Save Profile">
+          <svg viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+        </button>
+        <button class="icon-btn" id="btnDelProfile" title="Delete Selected Profile">
+          <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+        </button>
+      </div>
+      <span class="divider"></span>
+      <button class="icon-btn" id="btnExport" title="Export Pattern">
+        <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      </button>
+      <button class="icon-btn" id="btnImport" title="Import Pattern">
+        <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+      </button>
+      <input type="file" id="importFile" accept=".json" class="hidden">
+      <button class="icon-btn power-on" id="btnPower" title="Toggle LEDs">
+        <svg viewBox="0 0 24 24"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+      </button>
+      <div class="info-wrap">
+        <button class="icon-btn" id="btnInfo" aria-label="Created by IИFINITE_. :>">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+        </button>
+        <div class="info-tooltip">Created by IИFINITE_. :&gt;</div>
+      </div>
+      <button class="icon-btn" id="btnSettings" title="Settings">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div id="profilePopover" class="popover profile-popover hidden">
+    <div class="group-title">Save Profile</div>
+    <div class="row">
+      <input type="text" id="profileNameInput" placeholder="Profile name" style="flex:1;min-width:0">
+      <button class="btn primary" id="btnConfirmSave">Save</button>
+    </div>
+  </div>
+
+  <div id="settingsPopover" class="popover hidden">
+    <div class="group-title">Settings</div>
+    <div class="setting-row">
+      <span>Run on Windows startup</span>
+      <button id="toggleAutostart" class="switch" aria-label="Run on Windows startup"></button>
+    </div>
+    <div class="group">
+      <div class="group-title">When window closes</div>
+      <div class="seg stretch" id="closeModeTabs">
+        <button data-close="ask">Ask</button>
+        <button data-close="tray">Tray</button>
+        <button data-close="exit">Exit</button>
+      </div>
+    </div>
+    <button class="btn primary" id="btnQuitAll" style="width:100%">
+      <svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+      <span>Quit App &amp; Daemon</span>
+    </button>
+  </div>
+
+  <main class="stage">
+    <div class="chassis">
+      <div id="keyboard" class="plate"></div>
+    </div>
+  </main>
+
+  <section class="workbench">
+    <div class="library">
+      <div class="lib-toolbar">
+        <div class="seg" id="catTabs"></div>
+        <div class="search-wrap">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="text" id="searchInput" placeholder="Search">
+        </div>
+      </div>
+      <div id="effectsList" class="effect-grid"></div>
+    </div>
+
+    <aside class="inspector">
+      <div class="inspector-head">
+        <span id="activeName" class="active-name">Go with the Stream</span>
+        <div id="keybindGroup" class="keybind-group"></div>
+      </div>
+
+      <div class="group hidden" id="grpPaint">
+        <div class="group-title">Brush</div>
+        <div class="row">
+          <label class="color-chip" title="Brush Color"><input type="color" id="paintColor" value="#d93036"></label>
+          <button class="icon-btn" id="btnFill" title="Fill All">
+            <svg viewBox="0 0 24 24"><path d="M19 11l-8-8-8.6 8.6a2 2 0 0 0 0 2.8l5.2 5.2c.8.8 2 .8 2.8 0L19 11z"/><path d="M20 14c1.3 1.7 2 3 2 4a2 2 0 1 1-4 0c0-1 .7-2.3 2-4z"/></svg>
+          </button>
+          <button class="icon-btn" id="btnClear" title="Clear All">
+            <svg viewBox="0 0 24 24"><path d="M20 20H7L3 16a2 2 0 0 1 0-2.8L13.2 3a2 2 0 0 1 2.8 0l5 5a2 2 0 0 1 0 2.8L11.8 20"/></svg>
+          </button>
+          <button class="icon-btn" id="btnUndo" title="Undo (Ctrl+Z)">
+            <svg viewBox="0 0 24 24"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
+          </button>
+        </div>
+        <div class="row" id="swatches"></div>
+      </div>
+
+      <div class="group" id="grpSliders">
+        <div class="group-title">Adjust</div>
+        <div class="slider-row" id="rowSpeed">
+          <div class="slider-head"><span>Speed</span><span id="valSpeed" class="val">1.0x</span></div>
+          <input type="range" id="rngSpeed" min="0.2" max="4.0" step="0.1" value="1.0">
+        </div>
+        <div class="slider-row" id="rowBright">
+          <div class="slider-head"><span>Brightness</span><span id="valBright" class="val">100%</span></div>
+          <input type="range" id="rngBright" min="0" max="1" step="0.05" value="1.0">
+        </div>
+        <div class="slider-row" id="rowVib">
+          <div class="slider-head"><span>Vibrancy</span><span id="valVib" class="val">1.0x</span></div>
+          <input type="range" id="rngVib" min="0.4" max="2.0" step="0.1" value="1.0">
+        </div>
+      </div>
+
+      <div class="group" id="grpColorDir">
+        <div class="group-title">Appearance</div>
+        <div class="row" id="rowColorControls">
+          <div class="seg" id="segSpectrum">
+            <button id="modeSpectrum" class="active">Spectrum</button>
+            <button id="modeSingle">Single</button>
+          </div>
+          <label class="color-chip" id="effectColorWrap" title="Color"><input type="color" id="effectColor" value="#d93036"></label>
+          <div class="seg" id="segDirection">
+            <button id="dirLeft" title="Left">
+              <svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+            </button>
+            <button id="dirRight" class="active" title="Right">
+              <svg viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="seg stretch" id="tonalityTabs"></div>
+      </div>
+    </aside>
+  </section>
+
+<script>
+const SWATCHES = ["#d93036", "#ea580c", "#eab308", "#22c55e", "#06b6d4", "#3b82f6", "#a855f7", "#ffffff", "#000000"];
+const TONALITIES = ["original", "vivid", "neon", "pastel", "mono"];
+const CATEGORIES = [
+  { id: "all", label: "All" },
+  { id: "redragon", label: "Redragon" },
+  { id: "live", label: "Live" },
+  { id: "animation", label: "FX" },
+  { id: "reactive", label: "Reactive" },
+  { id: "theme", label: "Themes" },
+  { id: "game", label: "Games" },
+  { id: "custom", label: "Custom" },
+];
+const TAG_LABEL = { redragon: "RD", live: "LIVE", animation: "FX", reactive: "RX", theme: "THM", game: "GAME", custom: "DIY" };
+
+let layout = [];
+let effects = [];
+let activeCategory = "all";
+let searchQuery = "";
+let currentState = { running: true, effect: { id: "rd-stream", speed: 1, brightness: 1, color: "#d93036", colorful: true, direction: "right", tonality: "original", vibrancy: 1 } };
+let currentSettings = { closeBehavior: "ask", autostart: false };
+let painting = false;
+let lastFrame = [];
+let undoStack = [];
+let shuttingDown = false;
+let selectedProfile = "";
+
+async function api(method, path, body) {
+  const res = await fetch(path, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  return res.json();
+}
+
+function getActiveEffectMeta() {
+  return effects.find((e) => e.id === currentState.effect?.id) || { supports: [] };
+}
+
+function buildSwatches() {
+  const host = document.getElementById("swatches");
+  SWATCHES.forEach((hex) => {
+    const el = document.createElement("button");
+    el.className = "swatch";
+    el.style.background = hex;
+    el.onclick = () => { document.getElementById("paintColor").value = hex; };
+    host.appendChild(el);
+  });
+}
+
+function buildTonality() {
+  const host = document.getElementById("tonalityTabs");
+  TONALITIES.forEach((t) => {
+    const btn = document.createElement("button");
+    btn.dataset.tonality = t;
+    btn.textContent = t[0].toUpperCase() + t.slice(1);
+    btn.onclick = () => sendEffectUpdate({ tonality: t });
+    host.appendChild(btn);
+  });
+}
+
+function buildCategories() {
+  const host = document.getElementById("catTabs");
+  CATEGORIES.forEach((cat) => {
+    const btn = document.createElement("button");
+    btn.className = cat.id === activeCategory ? "active" : "";
+    btn.textContent = cat.label;
+    btn.onclick = () => {
+      activeCategory = cat.id;
+      host.querySelectorAll("button").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      renderEffects();
+    };
+    host.appendChild(btn);
+  });
+}
+
+function pushUndo() {
+  if (lastFrame.length === layout.length) {
+    undoStack.push(lastFrame.slice());
+    if (undoStack.length > 25) undoStack.shift();
+  }
+}
+
+function buildKeyboard() {
+  const board = document.getElementById("keyboard");
+  board.innerHTML = "";
+  layout.forEach((k) => {
+    const el = document.createElement("div");
+    el.className = "key";
+    el.id = "key-" + k.ledIndex;
+    el.style.left = `calc(${(k.x / 15) * 100}% + 2.5px)`;
+    el.style.top = `calc(${(k.row / 5) * 100}% + 2.5px)`;
+    el.style.width = `calc(${(k.width / 15) * 100}% - 5px)`;
+    el.style.height = `calc(20% - 5px)`;
+    el.innerHTML = `<span class="key-cap">${k.label}</span><span class="key-led" id="led-${k.ledIndex}"></span>`;
+
+    const paintKey = () => {
+      const hex = document.getElementById("paintColor").value;
+      api("POST", "/api/perkey", { updates: { [k.ledIndex]: hex } });
+    };
+
+    el.onpointerdown = (e) => {
+      e.preventDefault();
+      const eid = currentState.effect?.id || "";
+      if (eid.startsWith("reactive-") || eid.startsWith("game-") || eid === "rd-trace" || eid === "rd-ripple" || eid === "rd-swift" || eid === "typing-heatmap" || eid === "kpm-tachometer") {
+        api("POST", "/api/key-sim", { ledIndex: k.ledIndex });
+      } else {
+        pushUndo();
+        painting = true;
+        paintKey();
+        if (eid !== "custom") {
+          currentState.effect.id = "custom";
+          syncControls();
+          renderEffects();
+        }
+      }
+    };
+    el.onpointerenter = () => { if (painting) paintKey(); };
+    board.appendChild(el);
+  });
+  window.addEventListener("pointerup", () => { painting = false; });
+  window.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && undoStack.length) {
+      e.preventDefault();
+      api("POST", "/api/perkey", { colors: undoStack.pop() });
+    }
+  });
+}
+
+function showEffectTip(el, text) {
+  const tip = document.getElementById("effectTooltip");
+  if (!text) return;
+  tip.textContent = text;
+  tip.classList.add("show");
+  const rect = el.getBoundingClientRect();
+  const tw = tip.offsetWidth || 160;
+  const th = tip.offsetHeight || 28;
+  let left = rect.left + (rect.width - tw) / 2;
+  left = Math.max(8, Math.min(window.innerWidth - tw - 8, left));
+  let top = rect.top - th - 7;
+  if (top < 8) top = rect.bottom + 7;
+  tip.style.left = left + "px";
+  tip.style.top = top + "px";
+}
+
+function hideEffectTip() {
+  document.getElementById("effectTooltip").classList.remove("show");
+}
+
+function renderEffects() {
+  hideEffectTip();
+  const list = document.getElementById("effectsList");
+  list.innerHTML = "";
+  const activeId = currentState.effect?.id;
+  const q = searchQuery.trim().toLowerCase();
+  effects
+    .filter((e) => (activeCategory === "all" || e.category === activeCategory) && (!q || e.name.toLowerCase().includes(q) || e.id.includes(q)))
+    .forEach((e) => {
+      const item = document.createElement("button");
+      item.className = "eff-tile" + (e.id === activeId ? " active" : "");
+      item.innerHTML = `<span>${e.name}</span><span class="tag">${TAG_LABEL[e.category] || ""}</span>`;
+      item.onclick = () => sendEffectUpdate({ effect: e.id });
+      item.onmouseenter = () => showEffectTip(item, e.tip || "");
+      item.onmouseleave = hideEffectTip;
+      list.appendChild(item);
+    });
+}
+
+async function sendEffectUpdate(patch) {
+  currentState = await api("POST", "/api/effect/run", patch);
+  syncControls();
+  renderEffects();
+}
+
+function syncControls() {
+  const eff = currentState.effect || {};
+  const meta = getActiveEffectMeta();
+  const sup = new Set(meta.supports || []);
+
+  document.getElementById("activeName").textContent = meta.name || eff.id || "";
+
+  const kbHost = document.getElementById("keybindGroup");
+  kbHost.innerHTML = "";
+  if (Array.isArray(meta.keys)) {
+    meta.keys.forEach((k) => {
+      const span = document.createElement("span");
+      span.className = "kbd";
+      span.textContent = k;
+      kbHost.appendChild(span);
+    });
+  }
+
+  document.getElementById("grpPaint").classList.toggle("hidden", !sup.has("paint"));
+  document.getElementById("rowSpeed").classList.toggle("hidden", !sup.has("speed"));
+  document.getElementById("rowBright").classList.toggle("hidden", !sup.has("brightness"));
+  document.getElementById("rowVib").classList.toggle("hidden", !sup.has("vibrancy"));
+
+  const hasSpectrum = sup.has("spectrum");
+  const hasColor = sup.has("color");
+  const hasDirection = sup.has("direction");
+  const hasTonalityFull = sup.has("tonality");
+  const hasTonalityNoMono = sup.has("tonality_nomono");
+  const hasTonality = hasTonalityFull || hasTonalityNoMono;
+
+  const showColorPicker = hasColor && (!hasSpectrum || eff.colorful === false);
+  document.getElementById("segSpectrum").classList.toggle("hidden", !hasSpectrum);
+  document.getElementById("effectColorWrap").classList.toggle("hidden", !showColorPicker);
+  document.getElementById("segDirection").classList.toggle("hidden", !hasDirection);
+  document.getElementById("tonalityTabs").classList.toggle("hidden", !hasTonality);
+
+  document.querySelectorAll("#tonalityTabs button").forEach((b) => {
+    const isMono = b.dataset.tonality === "mono";
+    b.classList.toggle("hidden", isMono && hasTonalityNoMono);
+    b.classList.toggle("active", b.dataset.tonality === eff.tonality);
+  });
+
+  const anyRowCtrl = hasSpectrum || showColorPicker || hasDirection;
+  document.getElementById("rowColorControls").classList.toggle("hidden", !anyRowCtrl);
+  document.getElementById("grpColorDir").classList.toggle("hidden", !(anyRowCtrl || hasTonality));
+
+  document.getElementById("rngSpeed").value = eff.speed ?? 1;
+  document.getElementById("valSpeed").textContent = (eff.speed ?? 1).toFixed(1) + "x";
+  document.getElementById("rngBright").value = eff.brightness ?? 1;
+  document.getElementById("valBright").textContent = Math.round((eff.brightness ?? 1) * 100) + "%";
+  document.getElementById("rngVib").value = eff.vibrancy ?? 1;
+  document.getElementById("valVib").textContent = (eff.vibrancy ?? 1).toFixed(1) + "x";
+  if (eff.color) document.getElementById("effectColor").value = eff.color;
+  document.getElementById("modeSpectrum").classList.toggle("active", eff.colorful !== false);
+  document.getElementById("modeSingle").classList.toggle("active", eff.colorful === false);
+  document.getElementById("dirLeft").classList.toggle("active", eff.direction === "left");
+  document.getElementById("dirRight").classList.toggle("active", eff.direction !== "left");
+
+  const pwr = document.getElementById("btnPower");
+  pwr.classList.toggle("power-on", Boolean(currentState.running));
+  pwr.classList.toggle("power-off", !currentState.running);
+
+  const dot = document.getElementById("statusDot");
+  const txt = document.getElementById("statusText");
+  if (currentState.connected) {
+    dot.classList.add("on");
+    txt.textContent = currentState.device?.mode === "mock" ? "MOCK" : "258A:0049";
+  } else {
+    dot.classList.remove("on");
+    txt.textContent = "OFFLINE";
+  }
+}
+
+function syncSettingsUi() {
+  document.getElementById("toggleAutostart").classList.toggle("on", Boolean(currentSettings.autostart));
+  document.querySelectorAll("#closeModeTabs button").forEach((b) => {
+    b.classList.toggle("active", b.dataset.close === currentSettings.closeBehavior);
+  });
+}
+
+function renderProfileMenu(names) {
+  const menu = document.getElementById("profileMenu");
+  const label = document.getElementById("profileTriggerLabel");
+  const applyBtn = document.getElementById("btnApplyProfile");
+  const delBtn = document.getElementById("btnDelProfile");
+  menu.innerHTML = "";
+
+  const createBtn = document.createElement("button");
+  createBtn.type = "button";
+  createBtn.className = "dropdown-item create-item";
+  createBtn.innerHTML = `<svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg><span>Create a profile</span>`;
+  createBtn.onclick = () => {
+    closeProfileMenu();
+    openSaveProfilePopover("");
+  };
+  menu.appendChild(createBtn);
+
+  if (names.length) {
+    const sep = document.createElement("div");
+    sep.className = "dropdown-sep";
+    menu.appendChild(sep);
+  }
+
+  names.forEach((name) => {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = "dropdown-item" + (name === selectedProfile ? " selected" : "");
+    item.innerHTML = `<span>${name}</span>` + (name === selectedProfile ? `<span class="check-dot"></span>` : "");
+    item.onclick = () => {
+      selectedProfile = name;
+      closeProfileMenu();
+      renderProfileMenu(names);
+    };
+    menu.appendChild(item);
+  });
+
+  label.textContent = selectedProfile || "Create a profile";
+  applyBtn.disabled = !selectedProfile;
+  applyBtn.style.opacity = selectedProfile ? "1" : "0.45";
+  delBtn.disabled = !selectedProfile;
+  delBtn.style.opacity = selectedProfile ? "1" : "0.45";
+}
+
+function closeProfileMenu() {
+  document.getElementById("profileMenu").classList.add("hidden");
+  document.getElementById("profileTrigger").classList.remove("open");
+}
+
+function openSaveProfilePopover(prefill) {
+  const profPop = document.getElementById("profilePopover");
+  const btnSaveProf = document.getElementById("btnSaveProfile");
+  const profInput = document.getElementById("profileNameInput");
+  document.getElementById("settingsPopover").classList.add("hidden");
+  document.getElementById("btnSettings").classList.remove("active");
+  profPop.classList.remove("hidden");
+  btnSaveProf.classList.add("active");
+  profInput.value = prefill;
+  profInput.focus();
+  profInput.select();
+}
+
+async function loadProfiles() {
+  const data = await api("GET", "/api/profiles");
+  const names = Object.keys(data.profiles || {});
+  if (selectedProfile && !names.includes(selectedProfile)) {
+    selectedProfile = "";
+  }
+  if (!selectedProfile && data.lastActive && names.includes(data.lastActive)) {
+    selectedProfile = data.lastActive;
+  }
+  renderProfileMenu(names);
+}
+
+async function pollFrame() {
+  if (shuttingDown) return;
+  try {
+    const data = await api("GET", "/api/frame");
+    const colors = data.colors || [];
+    lastFrame = colors;
+    for (let i = 0; i < colors.length; i++) {
+      const key = document.getElementById("key-" + i);
+      const led = document.getElementById("led-" + i);
+      if (key && led) {
+        const c = colors[i];
+        const isOff = c === "#000000";
+        led.style.background = isOff ? "#111111" : c;
+        key.style.boxShadow = isOff ? "none" : `0 2px 10px ${c}44`;
+        key.style.borderColor = isOff ? "#2a2a2a" : `${c}88`;
+      }
+    }
+  } catch (e) {}
+  setTimeout(pollFrame, 55);
+}
+
+async function init() {
+  buildSwatches();
+  buildTonality();
+  buildCategories();
+
+  const [lay, eff, st, set] = await Promise.all([
+    api("GET", "/api/layout"),
+    api("GET", "/api/effects"),
+    api("GET", "/api/status"),
+    api("GET", "/api/settings"),
+  ]);
+  layout = lay.keys || [];
+  effects = eff.effects || [];
+  currentState = st;
+  currentSettings = set;
+  buildKeyboard();
+  renderEffects();
+  syncControls();
+  syncSettingsUi();
+  loadProfiles();
+  pollFrame();
+
+  let missedPings = 0;
+  setInterval(async () => {
+    if (shuttingDown) return;
+    try {
+      currentState = await api("GET", "/api/status");
+      missedPings = 0;
+      syncControls();
+    } catch (e) {
+      missedPings += 1;
+      if (missedPings >= 2) {
+        shuttingDown = true;
+        window.close();
+      }
+    }
+  }, 1500);
+
+  document.getElementById("searchInput").oninput = (e) => { searchQuery = e.target.value; renderEffects(); };
+  document.getElementById("rngSpeed").oninput = (e) => sendEffectUpdate({ speed: parseFloat(e.target.value) });
+  document.getElementById("rngBright").oninput = (e) => sendEffectUpdate({ brightness: parseFloat(e.target.value) });
+  document.getElementById("rngVib").oninput = (e) => sendEffectUpdate({ vibrancy: parseFloat(e.target.value) });
+  document.getElementById("effectColor").oninput = (e) => sendEffectUpdate({ color: e.target.value, colorful: false });
+  document.getElementById("modeSpectrum").onclick = () => sendEffectUpdate({ colorful: true });
+  document.getElementById("modeSingle").onclick = () => sendEffectUpdate({ colorful: false });
+  document.getElementById("dirLeft").onclick = () => sendEffectUpdate({ direction: "left" });
+  document.getElementById("dirRight").onclick = () => sendEffectUpdate({ direction: "right" });
+
+  document.getElementById("btnPower").onclick = async () => {
+    currentState = await api("POST", currentState.running ? "/api/effect/stop" : "/api/effect/run", {});
+    syncControls();
+  };
+  document.getElementById("btnFill").onclick = () => {
+    pushUndo();
+    const hex = document.getElementById("paintColor").value;
+    api("POST", "/api/perkey", { colors: Array(layout.length).fill(hex) });
+  };
+  document.getElementById("btnClear").onclick = () => {
+    pushUndo();
+    api("POST", "/api/perkey", { colors: Array(layout.length).fill("#000000") });
+  };
+  document.getElementById("btnUndo").onclick = () => {
+    if (!undoStack.length) return;
+    api("POST", "/api/perkey", { colors: undoStack.pop() });
+  };
+
+  const profDropdown = document.getElementById("profileDropdown");
+  const profTrigger = document.getElementById("profileTrigger");
+  const profMenu = document.getElementById("profileMenu");
+  const profPop = document.getElementById("profilePopover");
+  const btnSaveProf = document.getElementById("btnSaveProfile");
+  const profInput = document.getElementById("profileNameInput");
+  const setPop = document.getElementById("settingsPopover");
+  const btnSet = document.getElementById("btnSettings");
+
+  profTrigger.onclick = (e) => {
+    e.stopPropagation();
+    setPop.classList.add("hidden");
+    btnSet.classList.remove("active");
+    profPop.classList.add("hidden");
+    btnSaveProf.classList.remove("active");
+    const willOpen = profMenu.classList.contains("hidden");
+    profMenu.classList.toggle("hidden", !willOpen);
+    profTrigger.classList.toggle("open", willOpen);
+  };
+
+  document.getElementById("btnApplyProfile").onclick = async () => {
+    if (!selectedProfile) return;
+    currentState = await api("POST", "/api/profiles/activate", { name: selectedProfile });
+    syncControls();
+    renderEffects();
+  };
+
+  async function commitSaveProfile() {
+    const name = profInput.value.trim();
+    if (!name) return;
+    await api("POST", "/api/profiles/save", { name });
+    selectedProfile = name;
+    profInput.value = "";
+    profPop.classList.add("hidden");
+    btnSaveProf.classList.remove("active");
+    loadProfiles();
+  }
+
+  btnSaveProf.onclick = (e) => {
+    e.stopPropagation();
+    closeProfileMenu();
+    if (profPop.classList.contains("hidden")) {
+      openSaveProfilePopover(selectedProfile || "");
+    } else {
+      profPop.classList.add("hidden");
+      btnSaveProf.classList.remove("active");
+    }
+  };
+  document.getElementById("btnConfirmSave").onclick = commitSaveProfile;
+  profInput.onkeydown = (e) => { if (e.key === "Enter") commitSaveProfile(); };
+
+  document.getElementById("btnDelProfile").onclick = async () => {
+    if (!selectedProfile) return;
+    const toDelete = selectedProfile;
+    selectedProfile = "";
+    await api("POST", "/api/profiles/delete", { name: toDelete });
+    loadProfiles();
+  };
+
+  document.getElementById("btnExport").onclick = async () => {
+    const frame = await api("GET", "/api/frame");
+    const blob = new Blob([JSON.stringify({ format: "fizzpattern", version: 1, colors: frame.colors }, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "k617-pattern.fizzpattern.json";
+    a.click();
+  };
+  document.getElementById("btnImport").onclick = () => document.getElementById("importFile").click();
+  document.getElementById("importFile").onchange = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const data = JSON.parse(await file.text());
+    if (Array.isArray(data.colors)) {
+      pushUndo();
+      await api("POST", "/api/perkey", { colors: data.colors });
+    }
+  };
+
+  btnSet.onclick = (e) => {
+    e.stopPropagation();
+    profPop.classList.add("hidden");
+    btnSaveProf.classList.remove("active");
+    setPop.classList.toggle("hidden");
+    btnSet.classList.toggle("active", !setPop.classList.contains("hidden"));
+  };
+  document.addEventListener("click", (e) => {
+    if (!setPop.contains(e.target) && e.target !== btnSet) {
+      setPop.classList.add("hidden");
+      btnSet.classList.remove("active");
+    }
+    if (!profPop.contains(e.target) && e.target !== btnSaveProf) {
+      profPop.classList.add("hidden");
+      btnSaveProf.classList.remove("active");
+    }
+    if (!profDropdown.contains(e.target)) {
+      closeProfileMenu();
+    }
+  });
+  document.getElementById("toggleAutostart").onclick = async () => {
+    currentSettings = await api("POST", "/api/settings", { autostart: !currentSettings.autostart });
+    syncSettingsUi();
+  };
+  document.querySelectorAll("#closeModeTabs button").forEach((b) => {
+    b.onclick = async () => {
+      currentSettings = await api("POST", "/api/settings", { closeBehavior: b.dataset.close });
+      syncSettingsUi();
+    };
+  });
+  document.getElementById("btnInfo").onclick = () => {
+    api("POST", "/api/open-author", {}).catch(() => {});
+  };
+  document.getElementById("btnQuitAll").onclick = async () => {
+    shuttingDown = true;
+    try { await api("POST", "/api/shutdown", {}); } catch (e) {}
+    window.close();
+  };
+
+  let resizeTimer = null;
+  function saveWindowSize() {
+    const w = Math.round(window.outerWidth || window.innerWidth);
+    const h = Math.round(window.outerHeight || window.innerHeight);
+    if (w >= 400 && h >= 300) {
+      api("POST", "/api/settings", { windowWidth: w, windowHeight: h }).catch(() => {});
+    }
+  }
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(saveWindowSize, 300);
+  });
+
+  window.addEventListener("pagehide", () => {
+    const payload = JSON.stringify({
+      windowWidth: Math.round(window.outerWidth || window.innerWidth),
+      windowHeight: Math.round(window.outerHeight || window.innerHeight),
+    });
+    if (!shuttingDown) {
+      navigator.sendBeacon("/api/ui-closed", payload);
+    } else {
+      navigator.sendBeacon("/api/settings", payload);
+    }
+  });
+}
+
+document.addEventListener("contextmenu", (e) => {
+  e.preventDefault();
+});
+
+document.addEventListener("dragstart", (e) => {
+  e.preventDefault();
+});
+
+window.addEventListener("wheel", (e) => {
+  if (e.ctrlKey) e.preventDefault();
+}, { passive: false });
+
+window.addEventListener("keydown", (e) => {
+  const key = e.key.toLowerCase();
+  const inInput = e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA");
+  if (key === "f5" || key === "f12" || key === "f3" || key === "f7") {
+    e.preventDefault();
+    return;
+  }
+  if (e.altKey && (key === "arrowleft" || key === "arrowright")) {
+    e.preventDefault();
+    return;
+  }
+  if (e.ctrlKey || e.metaKey) {
+    const blocked = new Set(["r", "s", "p", "u", "f", "g", "h", "j", "w", "=", "+", "-", "0"]);
+    if (blocked.has(key) && !(inInput && key === "a")) {
+      e.preventDefault();
+      return;
+    }
+    if (e.shiftKey && ["i", "j", "c", "s", "u", "r", "m"].includes(key)) {
+      e.preventDefault();
+    }
+  }
+});
+
+init();
+</script>
+  <div id="effectTooltip" class="eff-tooltip"></div>
+</body>
+</html>
