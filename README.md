@@ -87,7 +87,16 @@ fizz-k617-windows/
 │   ├── key_capture_windows.py   # Global keypress polling via user32.dll GetAsyncKeyState
 │   ├── tray_windows.py          # Native Windows tray icon, startup entry, & app launcher
 │   ├── sensors_windows.py       # Native Win32 WASAPI audio, GDI 15x5 screen, CPU, RAM, & mouse
-│   ├── effects.py               # 68-mode 30fps engine, capability matrix, & sweep transition
+│   ├── effects/                 # Modular auto-discovered effects package (68 modes)
+│   │   ├── base.py              # BaseEffect, EffectContext, & @register_effect
+│   │   ├── redragon.py          # 20 official Redragon modes
+│   │   ├── live.py              # 9 live audio, screen ambilight, & system modes
+│   │   ├── animations.py        # 21 host-streamed animations
+│   │   ├── reactive.py          # 4 reactive typing modes
+│   │   ├── themes.py            # 8 themes & gaming zones
+│   │   ├── games.py             # 5 playable keyboard games
+│   │   ├── custom.py            # Custom per-key painter
+│   │   └── community/           # Drop new .py effects here (auto-loaded on start)
 │   ├── daemon.py                # Background render loop, HTTP API, profiles, & settings
 │   ├── cli.py                   # Command-line interface
 │   └── web/
@@ -120,7 +129,7 @@ python -m unittest discover -s tests -v
 
 ## Credits & Acknowledgements
 
-- Windows port & UI by **[IИFINITE_.](https://infinite.is-a.dev)**
+- Windows port & studio UI by **[IИFINITE_.](https://infinite.is-a.dev)**
 - Original Linux project & protocol documentation: **[MrSchrodingers/fizz-rgb](https://github.com/MrSchrodingers/fizz-rgb)** (huge credit to the original author for reverse-engineering the K617 Fizz and building the Linux daemon, animations, and games)
 - Sinodragon per-key protocol reference: [EvanSunde/Sinodragon](https://github.com/EvanSunde/Sinodragon)
 - Reverse engineering methodology: [morluto/rea](https://github.com/morluto/rea)

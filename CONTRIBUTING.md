@@ -16,11 +16,19 @@ Run the test suite before opening a pull request:
 python -m unittest discover -s tests -v
 ```
 
-## Adding a New Effect
+## Adding a New Effect (Zero Existing Files Edited)
 
-1. Add an entry to `EFFECT_CATALOG` in `fizz_win/effects.py` with the narrowest valid `supports` list (do not expose `color`, `spectrum`, `direction`, `speed`, or `mono` unless the effect actually uses them).
-2. Implement the render branch in `EffectEngine._render_effect` returning `61` RGB tuples (`(0, 0, 0)` for unlit keys).
-3. Verify all tests pass (`test_all_56_effects_render_61_valid_rgb_tuples` and `test_capability_matrix_logic`).
+Effects live in modular files under `fizz_win/effects/` and auto-register via `@register_effect`.
+
+To add a brand-new effect without touching any existing file:
+
+1. Copy `fizz_win/effects/community/_example_effect.py` to `fizz_win/effects/community/my_effect.py` (files starting with `_` are ignored).
+2. Subclass `BaseEffect`, decorate it with `@register_effect`, and set:
+   - `id`, `name`, `category` (`"redragon"`, `"live"`, `"animation"`, `"reactive"`, `"theme"`, `"game"`, or `"custom"`)
+   - `supports` (pick the narrowest capability preset from `fizz_win/effects/base.py` so only controls your effect actually uses are shown)
+   - `tip` (short plain-word hover tooltip, <= 48 chars)
+3. Implement `render(self, ctx)` returning 61 RGB tuples (use `OFF` for unlit keys), plus optional `reset()` and `on_key_press(led_index, now)`.
+4. Restart Fizz K617. Your effect is auto-discovered by the UI, CLI, and unit tests.
 
 ## Code Style
 
