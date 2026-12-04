@@ -199,10 +199,19 @@ def apply_tonality(
     vibrancy: float = 1.0,
     brightness: float = 1.0,
 ) -> Tuple[int, int, int]:
+    br = max(0.0, min(1.0, brightness))
+    if br <= 0.0 or (rgb[0] == 0 and rgb[1] == 0 and rgb[2] == 0):
+        return (0, 0, 0)
+
+    t = tonality.lower()
+    if t == "original" and abs(vibrancy - 1.0) < 1e-6:
+        if abs(br - 1.0) < 1e-6:
+            return (clamp_byte(rgb[0]), clamp_byte(rgb[1]), clamp_byte(rgb[2]))
+        return (clamp_byte(rgb[0] * br), clamp_byte(rgb[1] * br), clamp_byte(rgb[2] * br))
+
     r, g, b = rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0
     h, s, v = colorsys.rgb_to_hsv(r, g, b)
 
-    t = tonality.lower()
     if t == "vivid":
         s = min(1.0, s * 1.25)
         v = min(1.0, v * 1.08)
@@ -216,7 +225,7 @@ def apply_tonality(
         s = 0.0
 
     s = max(0.0, min(1.0, s * max(0.4, min(2.0, vibrancy))))
-    v = max(0.0, min(1.0, v * max(0.0, min(1.0, brightness))))
+    v = max(0.0, min(1.0, v * br))
 
     rr, gg, bb = colorsys.hsv_to_rgb(h, s, v)
     return (clamp_byte(rr * 255.0), clamp_byte(gg * 255.0), clamp_byte(bb * 255.0))

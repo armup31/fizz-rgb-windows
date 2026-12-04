@@ -184,7 +184,7 @@ class WindowsAudioSensor:
             while not self._stop.is_set():
                 now = time.monotonic()
                 if now - self._last_access > 6.0:
-                    time.sleep(0.25)
+                    self._stop.wait(0.25)
                     continue
                 if (not meters and (now - last_rebind) > 1.5) or (now - last_rebind) > 8.0:
                     for ptr_val, _ in meters:
@@ -238,7 +238,7 @@ class WindowsAudioSensor:
                         self._peak = 0.0
                         self._beat = 0.0
                         self._bands = [0.0] * 15
-                time.sleep(1.0 / 50.0)
+                self._stop.wait(1.0 / 50.0)
         finally:
             for ptr_val, _ in meters:
                 com_release(ptr_val)
@@ -247,15 +247,31 @@ class WindowsAudioSensor:
 
 class WindowsScreenSensor:
     def __init__(self) -> None:
+        self._lock = threading.Lock()
         self._last_read = 0.0
+        self._last_access = 0.0
         self._grid: List[List[RGB]] = [[(0, 0, 0)] * 15 for _ in range(5)]
         self._avg: RGB = (0, 0, 0)
+        self._stop = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+        self._started = False
+
+    def ensure_started(self) -> None:
+        self._last_access = time.monotonic()
+        if IS_WINDOWS and not self._started:
+            self._started = True
+            self._stop.clear()
+            self._thread = threading.Thread(target=self._capture_loop, name="fizz-screen-sensor", daemon=True)
+            self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
 
     def sample(self, now: float) -> Tuple[List[List[RGB]], RGB]:
-        if now - self._last_read < (1.0 / 24.0):
-            return self._grid, self._avg
-        self._last_read = now
         if not IS_WINDOWS:
+            if now - self._last_read < (1.0 / 24.0):
+                return self._grid, self._avg
+            self._last_read = now
             grid: List[List[RGB]] = []
             r_sum = g_sum = b_sum = 0
             for y in range(5):
@@ -273,76 +289,146 @@ class WindowsScreenSensor:
             self._avg = (r_sum // 75, g_sum // 75, b_sum // 75)
             return self._grid, self._avg
 
+        # Capture runs off the render thread so GPU/DWM readback never stalls lighting
+        self.ensure_started()
+        with self._lock:
+            return self._grid, self._avg
+
+    def _capture_loop(self) -> None:
+        if not IS_WINDOWS:
+            return
+        from ctypes import wintypes
+
         try:
-            from ctypes import wintypes
-
-            user32 = ctypes.WinDLL("user32", use_last_error=False)
-            gdi32 = ctypes.WinDLL("gdi32", use_last_error=False)
-
-            sw = user32.GetSystemMetrics(0)
-            sh = user32.GetSystemMetrics(1)
-            if sw <= 0 or sh <= 0:
-                return self._grid, self._avg
-
-            hdc_screen = user32.GetDC(None)
-            hdc_mem = gdi32.CreateCompatibleDC(hdc_screen)
-            hbmp = gdi32.CreateCompatibleBitmap(hdc_screen, 15, 5)
-            old_bmp = gdi32.SelectObject(hdc_mem, hbmp)
-
-            HALFTONE = 4
-            SRCCOPY = 0x00CC0020
-            gdi32.SetStretchBltMode(hdc_mem, HALFTONE)
-            gdi32.StretchBlt(hdc_mem, 0, 0, 15, 5, hdc_screen, 0, 0, sw, sh, SRCCOPY)
-
-            class BITMAPINFOHEADER(ctypes.Structure):
-                _fields_ = [
-                    ("biSize", wintypes.DWORD),
-                    ("biWidth", wintypes.LONG),
-                    ("biHeight", wintypes.LONG),
-                    ("biPlanes", wintypes.WORD),
-                    ("biBitCount", wintypes.WORD),
-                    ("biCompression", wintypes.DWORD),
-                    ("biSizeImage", wintypes.DWORD),
-                    ("biXPelsPerMeter", wintypes.LONG),
-                    ("biYPelsPerMeter", wintypes.LONG),
-                    ("biClrUsed", wintypes.DWORD),
-                    ("biClrImportant", wintypes.DWORD),
-                ]
-
-            bmi = BITMAPINFOHEADER()
-            bmi.biSize = ctypes.sizeof(BITMAPINFOHEADER)
-            bmi.biWidth = 15
-            bmi.biHeight = -5
-            bmi.biPlanes = 1
-            bmi.biBitCount = 32
-            bmi.biCompression = 0
-
-            buf = (ctypes.c_ubyte * (15 * 5 * 4))()
-            gdi32.GetDIBits(hdc_mem, hbmp, 0, 5, ctypes.byref(buf), ctypes.byref(bmi), 0)
-
-            gdi32.SelectObject(hdc_mem, old_bmp)
-            gdi32.DeleteObject(hbmp)
-            gdi32.DeleteDC(hdc_mem)
-            user32.ReleaseDC(None, hdc_screen)
-
-            grid = []
-            r_sum = g_sum = b_sum = 0
-            idx = 0
-            for _ in range(5):
-                row = []
-                for _ in range(15):
-                    b, g, r = int(buf[idx]), int(buf[idx + 1]), int(buf[idx + 2])
-                    idx += 4
-                    row.append((r, g, b))
-                    r_sum += r
-                    g_sum += g
-                    b_sum += b
-                grid.append(row)
-            self._grid = grid
-            self._avg = (r_sum // 75, g_sum // 75, b_sum // 75)
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=False)
+            kernel32.GetCurrentThread.restype = ctypes.c_void_p
+            kernel32.SetThreadPriority.argtypes = [ctypes.c_void_p, ctypes.c_int]
+            kernel32.SetThreadPriority(kernel32.GetCurrentThread(), -1)  # THREAD_PRIORITY_BELOW_NORMAL
         except Exception:
             pass
-        return self._grid, self._avg
+
+        user32 = ctypes.WinDLL("user32", use_last_error=False)
+        gdi32 = ctypes.WinDLL("gdi32", use_last_error=False)
+
+        class BITMAPINFOHEADER(ctypes.Structure):
+            _fields_ = [
+                ("biSize", wintypes.DWORD),
+                ("biWidth", wintypes.LONG),
+                ("biHeight", wintypes.LONG),
+                ("biPlanes", wintypes.WORD),
+                ("biBitCount", wintypes.WORD),
+                ("biCompression", wintypes.DWORD),
+                ("biSizeImage", wintypes.DWORD),
+                ("biXPelsPerMeter", wintypes.LONG),
+                ("biYPelsPerMeter", wintypes.LONG),
+                ("biClrUsed", wintypes.DWORD),
+                ("biClrImportant", wintypes.DWORD),
+            ]
+
+        bmi = BITMAPINFOHEADER()
+        bmi.biSize = ctypes.sizeof(BITMAPINFOHEADER)
+        bmi.biWidth = 15
+        bmi.biHeight = -5
+        bmi.biPlanes = 1
+        bmi.biBitCount = 32
+        bmi.biCompression = 0
+
+        buf = (ctypes.c_ubyte * (15 * 5 * 4))()
+        HALFTONE = 4
+        SRCCOPY = 0x00CC0020
+
+        hdc_mem = None
+        hbmp = None
+        old_bmp = None
+
+        def release_gdi() -> None:
+            nonlocal hdc_mem, hbmp, old_bmp
+            if hdc_mem and old_bmp:
+                try:
+                    gdi32.SelectObject(hdc_mem, old_bmp)
+                except Exception:
+                    pass
+            if hbmp:
+                try:
+                    gdi32.DeleteObject(hbmp)
+                except Exception:
+                    pass
+            if hdc_mem:
+                try:
+                    gdi32.DeleteDC(hdc_mem)
+                except Exception:
+                    pass
+            hdc_mem = hbmp = old_bmp = None
+
+        try:
+            while not self._stop.is_set():
+                if time.monotonic() - self._last_access > 6.0:
+                    release_gdi()
+                    self._stop.wait(0.25)
+                    continue
+                try:
+                    sw = user32.GetSystemMetrics(0)
+                    sh = user32.GetSystemMetrics(1)
+                    if sw > 0 and sh > 0:
+                        hdc_screen = user32.GetDC(None)
+                        if hdc_screen:
+                            try:
+                                if not hdc_mem:
+                                    hdc_mem = gdi32.CreateCompatibleDC(hdc_screen)
+                                    hbmp = gdi32.CreateCompatibleBitmap(hdc_screen, 15, 5)
+                                    old_bmp = gdi32.SelectObject(hdc_mem, hbmp)
+                                    gdi32.SetStretchBltMode(hdc_mem, HALFTONE)
+                                if hdc_mem and hbmp:
+                                    ok_blt = gdi32.StretchBlt(hdc_mem, 0, 0, 15, 5, hdc_screen, 0, 0, sw, sh, SRCCOPY)
+                                    ok_dib = ok_blt and gdi32.GetDIBits(hdc_mem, hbmp, 0, 5, ctypes.byref(buf), ctypes.byref(bmi), 0)
+                                    if ok_dib:
+                                        grid: List[List[RGB]] = []
+                                        r_sum = g_sum = b_sum = 0
+                                        idx = 0
+                                        for _ in range(5):
+                                            row: List[RGB] = []
+                                            for _ in range(15):
+                                                b, g, r = int(buf[idx]), int(buf[idx + 1]), int(buf[idx + 2])
+                                                idx += 4
+                                                row.append((r, g, b))
+                                                r_sum += r
+                                                g_sum += g
+                                                b_sum += b
+                                            grid.append(row)
+                                        with self._lock:
+                                            self._grid = grid
+                                            self._avg = (r_sum // 75, g_sum // 75, b_sum // 75)
+                                    else:
+                                        release_gdi()
+                            finally:
+                                user32.ReleaseDC(None, hdc_screen)
+                except Exception:
+                    release_gdi()
+                self._stop.wait(1.0 / 24.0)
+        finally:
+            release_gdi()
+
+
+class _FILETIME(ctypes.Structure):
+    _fields_ = [("dwLowDateTime", ctypes.c_uint32), ("dwHighDateTime", ctypes.c_uint32)]
+
+
+class _MEMORYSTATUSEX(ctypes.Structure):
+    _fields_ = [
+        ("dwLength", ctypes.c_uint32),
+        ("dwMemoryLoad", ctypes.c_uint32),
+        ("ullTotalPhys", ctypes.c_uint64),
+        ("ullAvailPhys", ctypes.c_uint64),
+        ("ullTotalPageFile", ctypes.c_uint64),
+        ("ullAvailPageFile", ctypes.c_uint64),
+        ("ullTotalVirtual", ctypes.c_uint64),
+        ("ullAvailVirtual", ctypes.c_uint64),
+        ("ullAvailExtendedVirtual", ctypes.c_uint64),
+    ]
+
+
+class _POINT(ctypes.Structure):
+    _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
 
 
 class WindowsSystemSensors:
@@ -354,20 +440,19 @@ class WindowsSystemSensors:
         self._cpu_load = 0.25
         self._last_ram_t = 0.0
         self._ram_load = 0.45
+        self._user32 = ctypes.WinDLL("user32", use_last_error=False) if IS_WINDOWS else None
+        self._kernel32 = ctypes.WinDLL("kernel32", use_last_error=False) if IS_WINDOWS else None
 
     def read_cpu(self, now: float) -> float:
         if now - self._last_cpu_t < 0.5:
             return self._cpu_load
         self._last_cpu_t = now
-        if not IS_WINDOWS:
+        if not IS_WINDOWS or self._kernel32 is None:
             self._cpu_load = max(0.05, min(0.95, 0.35 + 0.3 * math.sin(now * 0.7) * math.cos(now * 0.31)))
             return self._cpu_load
         try:
-            class FILETIME(ctypes.Structure):
-                _fields_ = [("dwLowDateTime", ctypes.c_uint32), ("dwHighDateTime", ctypes.c_uint32)]
-
-            idle, kernel, user = FILETIME(), FILETIME(), FILETIME()
-            if ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user)):
+            idle, kernel, user = _FILETIME(), _FILETIME(), _FILETIME()
+            if self._kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user)):
                 i_val = (idle.dwHighDateTime << 32) | idle.dwLowDateTime
                 k_val = (kernel.dwHighDateTime << 32) | kernel.dwLowDateTime
                 u_val = (user.dwHighDateTime << 32) | user.dwLowDateTime
@@ -386,43 +471,26 @@ class WindowsSystemSensors:
         if now - self._last_ram_t < 1.0:
             return self._ram_load
         self._last_ram_t = now
-        if not IS_WINDOWS:
+        if not IS_WINDOWS or self._kernel32 is None:
             self._ram_load = max(0.1, min(0.9, 0.48 + 0.15 * math.sin(now * 0.3)))
             return self._ram_load
         try:
-            class MEMORYSTATUSEX(ctypes.Structure):
-                _fields_ = [
-                    ("dwLength", ctypes.c_uint32),
-                    ("dwMemoryLoad", ctypes.c_uint32),
-                    ("ullTotalPhys", ctypes.c_uint64),
-                    ("ullAvailPhys", ctypes.c_uint64),
-                    ("ullTotalPageFile", ctypes.c_uint64),
-                    ("ullAvailPageFile", ctypes.c_uint64),
-                    ("ullTotalVirtual", ctypes.c_uint64),
-                    ("ullAvailVirtual", ctypes.c_uint64),
-                    ("ullAvailExtendedVirtual", ctypes.c_uint64),
-                ]
-
-            stat = MEMORYSTATUSEX()
-            stat.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
-            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
+            stat = _MEMORYSTATUSEX()
+            stat.dwLength = ctypes.sizeof(_MEMORYSTATUSEX)
+            if self._kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
                 self._ram_load = max(0.0, min(1.0, stat.dwMemoryLoad / 100.0))
         except Exception:
             pass
         return self._ram_load
 
     def read_cursor_norm(self, now: float) -> Tuple[float, float]:
-        if not IS_WINDOWS:
+        if not IS_WINDOWS or self._user32 is None:
             return (0.5 + 0.42 * math.sin(now * 1.1), 0.5 + 0.4 * math.cos(now * 0.85))
         try:
-            class POINT(ctypes.Structure):
-                _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
-
-            user32 = ctypes.WinDLL("user32", use_last_error=False)
-            pt = POINT()
-            if user32.GetCursorPos(ctypes.byref(pt)):
-                sw = max(1, user32.GetSystemMetrics(0))
-                sh = max(1, user32.GetSystemMetrics(1))
+            pt = _POINT()
+            if self._user32.GetCursorPos(ctypes.byref(pt)):
+                sw = max(1, self._user32.GetSystemMetrics(0))
+                sh = max(1, self._user32.GetSystemMetrics(1))
                 return (max(0.0, min(1.0, pt.x / sw)), max(0.0, min(1.0, pt.y / sh)))
         except Exception:
             pass

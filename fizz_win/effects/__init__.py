@@ -83,7 +83,7 @@ ALIASES: Dict[str, str] = {
 class EffectEngine:
     def __init__(self) -> None:
         self.state = EffectState()
-        self._start = time.monotonic()
+        self._start = time.perf_counter()
         self._last_tick = self._start
         self._rng = random.Random(617)
         self._sys = WindowsSystemSensors()
@@ -100,6 +100,11 @@ class EffectEngine:
 
     def shutdown(self) -> None:
         self._audio.stop()
+        self._screen.stop()
+
+    def needs_key_capture(self) -> bool:
+        active = self._instances.get(self.state.effect_id)
+        return active is not None and type(active).on_key_press is not BaseEffect.on_key_press
 
     def audio_status(self) -> dict:
         return self._audio.status()
@@ -198,14 +203,14 @@ class EffectEngine:
     def on_key_press(self, led_index: int, now: Optional[float] = None) -> None:
         if not (0 <= led_index < KEY_COUNT):
             return
-        ts = now if now is not None else time.monotonic()
+        ts = now if now is not None else time.perf_counter()
         active = self._instances.get(self.state.effect_id)
         if active is not None:
             active.on_key_press(led_index, ts)
 
     def render(self, now: Optional[float] = None) -> List[RGB]:
         if now is None:
-            now = time.monotonic()
+            now = time.perf_counter()
         dt = min(0.1, max(0.001, now - self._last_tick))
         self._last_tick = now
         ctx = EffectContext(

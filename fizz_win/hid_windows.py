@@ -328,6 +328,7 @@ class WindowsHidTransport(BaseHidTransport):
         self._lock = threading.Lock()
         self._handle: Optional[int] = None
         self._info: Optional[HidDeviceInfo] = None
+        self._tx_buf: Optional[ctypes.Array] = None
         self._consecutive_failures = 0
         self.frames_sent = 0
         self.last_error: Optional[str] = None
@@ -354,9 +355,10 @@ class WindowsHidTransport(BaseHidTransport):
             self.last_error = "Windows HID transport requires Windows"
             return False
 
+        # Enumerate outside the lock so status queries never stall on SetupAPI
+        candidates = enumerate_k617_devices(self.vid, self.pid)
         with self._lock:
             self._close_locked()
-            candidates = enumerate_k617_devices(self.vid, self.pid)
             if not candidates:
                 self.last_error = f"Device {self.vid:04X}:{self.pid:04X} not found"
                 return False
@@ -367,6 +369,7 @@ class WindowsHidTransport(BaseHidTransport):
                 if handle is not None:
                     self._handle = handle
                     self._info = candidate
+                    self._tx_buf = None
                     self._consecutive_failures = 0
                     self.last_error = None
                     return True
@@ -382,6 +385,7 @@ class WindowsHidTransport(BaseHidTransport):
                 pass
         self._handle = None
         self._info = None
+        self._tx_buf = None
 
     def disconnect(self) -> None:
         with self._lock:
@@ -417,13 +421,16 @@ class WindowsHidTransport(BaseHidTransport):
                 return False
 
             report_len = self._info.feature_report_len if self._info and self._info.feature_report_len > 0 else PERKEY_PACKET_LEN
-            payload = frame
-            if report_len > len(frame):
-                payload = frame + bytes(report_len - len(frame))
-            buf = ctypes.create_string_buffer(payload, len(payload))
+            target_len = max(report_len, len(frame))
+            if self._tx_buf is None or len(self._tx_buf) != target_len:
+                self._tx_buf = ctypes.create_string_buffer(target_len)
+            ctypes.memmove(self._tx_buf, frame, len(frame))
+            if target_len > len(frame):
+                ctypes.memset(ctypes.addressof(self._tx_buf) + len(frame), 0, target_len - len(frame))
+            buf = self._tx_buf
 
             for attempt in range(3):
-                ok = _hid.HidD_SetFeature(self._handle, buf, len(payload))
+                ok = _hid.HidD_SetFeature(self._handle, buf, target_len)
                 if ok:
                     self._consecutive_failures = 0
                     self.frames_sent += 1
@@ -431,7 +438,7 @@ class WindowsHidTransport(BaseHidTransport):
                 err = ctypes.get_last_error()
                 self.last_error = f"HidD_SetFeature failed (Win32 error {err})"
                 if attempt < 2:
-                    time.sleep(0.005)
+                    time.sleep(0.002)
 
             self._consecutive_failures += 1
             if self._consecutive_failures >= 3:

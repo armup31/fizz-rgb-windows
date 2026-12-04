@@ -50,6 +50,11 @@ class TestProtocol(unittest.TestCase):
         mono = apply_tonality((255, 0, 0), tonality="mono")
         self.assertEqual(mono[0], mono[1])
         self.assertEqual(mono[1], mono[2])
+        self.assertEqual(apply_tonality((200, 100, 50), tonality="original", vibrancy=1.0, brightness=1.0), (200, 100, 50))
+        self.assertEqual(apply_tonality((200, 100, 50), tonality="original", vibrancy=1.0, brightness=0.5), (100, 50, 25))
+        self.assertEqual(apply_tonality((200, 100, 50), tonality="vivid", vibrancy=1.4, brightness=0.0), (0, 0, 0))
+        for tonality in ("original", "vivid", "neon", "pastel", "mono"):
+            self.assertEqual(apply_tonality((0, 0, 0), tonality=tonality, vibrancy=1.4, brightness=1.0), (0, 0, 0))
 
     def test_windows_hid_candidate_scoring(self) -> None:
         boot_kbd = HidDeviceInfo(r"\\?\hid#vid_258a&pid_0049&mi_00#1", 0x258A, 0x0049, 1, 0x0001, 0x0006, 0, 1, 8)
@@ -172,6 +177,36 @@ class TestEffectsAndDaemon(unittest.TestCase):
             finally:
                 server.shutdown()
                 server.server_close()
+                daemon.stop()
+
+    def test_key_capture_gating_and_nonblocking_frame_pacing(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            store = ProfileStore(Path(td) / "profiles.json")
+            settings = SettingsStore(Path(td) / "settings.json")
+            transport = MockHidTransport()
+            daemon = FizzDaemon(transport=transport, profile_store=store, settings_store=settings, fps=30.0)
+            daemon.start()
+            try:
+                # Default rd-stream does not need key polling
+                self.assertFalse(daemon.engine.needs_key_capture())
+                self.assertFalse(daemon._key_capture._active.is_set())
+
+                # Switching to reactive effect activates key capture
+                daemon.run_effect({"effect": "reactive-ripple"})
+                self.assertTrue(daemon.engine.needs_key_capture())
+                self.assertTrue(daemon._key_capture._active.is_set())
+
+                # Stopping effect pauses key capture again
+                daemon.stop_effect()
+                self.assertFalse(daemon._key_capture._active.is_set())
+
+                # Running rd-stream maintains steady ~30fps pacing
+                daemon.run_effect({"effect": "rd-stream"})
+                start_frames = transport.frames_sent
+                time.sleep(0.55)
+                sent = transport.frames_sent - start_frames
+                self.assertGreaterEqual(sent, 13, msg=f"Expected ~16 frames in 0.55s at 30fps, got {sent}")
+            finally:
                 daemon.stop()
 
 
