@@ -4,6 +4,7 @@ import threading
 import time
 import unittest
 import urllib.request
+import zipfile
 from pathlib import Path
 
 from fizz_win.daemon import FizzDaemon, ProfileStore, SettingsStore, build_http_server
@@ -19,6 +20,7 @@ from fizz_win.protocol import (
     encode_per_key_frame,
     parse_color,
 )
+from fizz_win.updater import COMMIT_MARKER_FILE, GitHubUpdater, _git_blob_sha
 
 
 class TestProtocol(unittest.TestCase):
@@ -207,6 +209,116 @@ class TestEffectsAndDaemon(unittest.TestCase):
                 sent = transport.frames_sent - start_frames
                 self.assertGreaterEqual(sent, 13, msg=f"Expected ~16 frames in 0.55s at 30fps, got {sent}")
             finally:
+                daemon.stop()
+
+    def test_updater_zip_check_dismiss_and_apply(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            app_dir = Path(td) / "app"
+            (app_dir / "fizz_win" / "effects" / "community").mkdir(parents=True)
+            init_file = app_dir / "fizz_win" / "__init__.py"
+            init_file.write_text('__version__ = "1.0.0"\n', encoding="utf-8")
+            (app_dir / "launcher.pyw").write_text("# old launcher\n", encoding="utf-8")
+            user_fx = app_dir / "fizz_win" / "effects" / "community" / "my_fx.py"
+            user_fx.write_text("# keep user community effect\n", encoding="utf-8")
+
+            sha_v1 = "1" * 40
+            sha_v2 = "2" * 40
+            sha_v3 = "3" * 40
+            current_remote = {"sha": sha_v1, "msg": "initial release"}
+
+            def fake_fetch(url: str) -> dict:
+                if "/git/trees/" in url:
+                    return {
+                        "tree": [
+                            {
+                                "type": "blob",
+                                "path": "fizz_win/__init__.py",
+                                "sha": _git_blob_sha(init_file.read_bytes()),
+                            },
+                            {
+                                "type": "blob",
+                                "path": "fizz_win/effects/community/my_fx.py",
+                                "sha": _git_blob_sha(user_fx.read_bytes()),
+                            },
+                        ]
+                    }
+                return {
+                    "sha": current_remote["sha"],
+                    "html_url": "https://github.com/armup31/fizz-rgb-windows",
+                    "commit": {
+                        "message": current_remote["msg"],
+                        "committer": {"date": "2026-12-04T12:00:00Z"},
+                        "tree": {"sha": "tree123"},
+                    },
+                }
+
+            def fake_download(_url: str, dest: Path) -> None:
+                with zipfile.ZipFile(dest, "w") as zf:
+                    zf.writestr("fizz-rgb-windows-main/fizz_win/__init__.py", '__version__ = "1.1.0"\n')
+                    zf.writestr("fizz-rgb-windows-main/launcher.pyw", "# updated launcher\n")
+
+            updater = GitHubUpdater(app_dir=app_dir, fetch_json=fake_fetch, download_file=fake_download)
+
+            # First check matches local tree -> up to date and writes commit marker
+            st1 = updater.check()
+            self.assertFalse(st1["available"])
+            self.assertEqual((app_dir / COMMIT_MARKER_FILE).read_text(encoding="utf-8").strip(), sha_v1)
+
+            # New remote commit arrives -> available and not dismissed
+            current_remote["sha"] = sha_v2
+            current_remote["msg"] = "feat: add smooth update flow"
+            store = ProfileStore(Path(td) / "profiles.json")
+            settings = SettingsStore(Path(td) / "settings.json")
+            daemon = FizzDaemon(
+                transport=MockHidTransport(),
+                profile_store=store,
+                settings_store=settings,
+                updater=updater,
+            )
+            restarted = []
+            daemon.set_restart_callback(lambda: restarted.append(True))
+            daemon.start()
+            server = build_http_server(daemon, host="127.0.0.1", port=0)
+            port = server.server_address[1]
+            t = threading.Thread(target=server.serve_forever, daemon=True)
+            t.start()
+            try:
+                req = urllib.request.Request(f"http://127.0.0.1:{port}/api/update/check", data=b"{}", method="POST")
+                with urllib.request.urlopen(req) as r:
+                    u = json.loads(r.read().decode("utf-8"))
+                    self.assertTrue(u["available"])
+                    self.assertFalse(u["dismissed"])
+                    self.assertEqual(u["remoteSha"], sha_v2[:7])
+
+                # Dismissing popup marks it dismissed (moves to Settings) and persists
+                req = urllib.request.Request(f"http://127.0.0.1:{port}/api/update/dismiss", data=b"{}", method="POST")
+                with urllib.request.urlopen(req) as r:
+                    u = json.loads(r.read().decode("utf-8"))
+                    self.assertTrue(u["available"])
+                    self.assertTrue(u["dismissed"])
+
+                # A newer commit resets dismissed so the popup appears again
+                current_remote["sha"] = sha_v3
+                req = urllib.request.Request(f"http://127.0.0.1:{port}/api/update/check", data=b"{}", method="POST")
+                with urllib.request.urlopen(req) as r:
+                    u = json.loads(r.read().decode("utf-8"))
+                    self.assertTrue(u["available"])
+                    self.assertFalse(u["dismissed"])
+
+                # Applying update replaces app files, keeps community effects, triggers restart
+                req = urllib.request.Request(f"http://127.0.0.1:{port}/api/update/apply", data=b"{}", method="POST")
+                with urllib.request.urlopen(req) as r:
+                    res = json.loads(r.read().decode("utf-8"))
+                    self.assertTrue(res["ok"])
+                    self.assertTrue(res["restarting"])
+                time.sleep(0.05)
+                self.assertEqual(len(restarted), 1)
+                self.assertIn("1.1.0", init_file.read_text(encoding="utf-8"))
+                self.assertTrue(user_fx.exists())
+                self.assertEqual((app_dir / COMMIT_MARKER_FILE).read_text(encoding="utf-8").strip(), sha_v3)
+            finally:
+                server.shutdown()
+                server.server_close()
                 daemon.stop()
 
 

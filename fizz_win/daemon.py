@@ -1,6 +1,7 @@
 import ctypes
 import json
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -25,6 +26,7 @@ from .protocol import (
 )
 from .tray_windows import (
     WindowsTrayIcon,
+    _resolve_pythonw,
     acquire_single_instance_mutex,
     ask_close_preference_windows,
     close_ui_windows,
@@ -34,6 +36,7 @@ from .tray_windows import (
     release_single_instance_mutex,
     set_windows_autostart,
 )
+from .updater import GitHubUpdater
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 47617
@@ -172,6 +175,11 @@ class SettingsStore:
                 dirty = True
             except Exception:
                 pass
+        if "dismissedUpdateSha" in patch:
+            val = patch["dismissedUpdateSha"]
+            with self._lock:
+                self.data["dismissedUpdateSha"] = str(val).strip() if val else ""
+            dirty = True
         if dirty:
             self.save()
         if "autostart" in patch:
@@ -236,10 +244,14 @@ class FizzDaemon:
         profile_store: Optional[ProfileStore] = None,
         settings_store: Optional[SettingsStore] = None,
         fps: float = TARGET_FPS,
+        updater: Optional[GitHubUpdater] = None,
+        auto_check_updates: bool = False,
     ) -> None:
         self.transport = transport or WindowsHidTransport()
         self.profiles = profile_store or ProfileStore()
         self.settings = settings_store or SettingsStore()
+        self.updater = updater or GitHubUpdater()
+        self._auto_check_updates = auto_check_updates
         self.engine = EffectEngine()
         self.fps = fps
         self._lock = threading.Lock()
@@ -255,16 +267,47 @@ class FizzDaemon:
             on_press_batch=self._handle_key_press_batch,
         )
         self._on_shutdown_cb: Optional[Callable[[], None]] = None
+        self._on_restart_cb: Optional[Callable[[], None]] = None
         self._shutting_down = False
         self._close_prompt_lock = threading.Lock()
 
     def set_shutdown_callback(self, cb: Callable[[], None]) -> None:
         self._on_shutdown_cb = cb
 
+    def set_restart_callback(self, cb: Callable[[], None]) -> None:
+        self._on_restart_cb = cb
+
     def request_shutdown(self) -> None:
         self._shutting_down = True
         if self._on_shutdown_cb:
             threading.Thread(target=self._on_shutdown_cb, daemon=True).start()
+
+    def update_status(self) -> dict:
+        dismissed_sha = self.settings.get_all().get("dismissedUpdateSha") or None
+        return self.updater.status(dismissed_sha=dismissed_sha)
+
+    def check_for_updates(self) -> dict:
+        self.updater.check()
+        return self.update_status()
+
+    def dismiss_update(self) -> dict:
+        st = self.update_status()
+        remote_full = st.get("remoteShaFull")
+        if remote_full:
+            self.settings.update({"dismissedUpdateSha": remote_full})
+        return self.update_status()
+
+    def apply_update(self) -> dict:
+        result = self.updater.apply()
+        if result.get("ok"):
+            self.settings.update({"dismissedUpdateSha": ""})
+            if self._on_restart_cb:
+                result["restarting"] = True
+                self._shutting_down = True
+                threading.Thread(target=self._on_restart_cb, daemon=True).start()
+            else:
+                result["restarting"] = False
+        return result
 
     def handle_ui_closed(self, payload: Optional[dict] = None) -> dict:
         if payload and "windowWidth" in payload and "windowHeight" in payload:
@@ -310,6 +353,8 @@ class FizzDaemon:
         self._wake_event.clear()
         self._render_thread = threading.Thread(target=self._loop, name="fizz-render-loop", daemon=True)
         self._render_thread.start()
+        if self._auto_check_updates:
+            self.updater.check_async()
 
     def stop(self) -> None:
         self._stop_event.set()
@@ -582,6 +627,9 @@ def build_http_server(daemon: FizzDaemon, host: str = DEFAULT_HOST, port: int = 
                     {"profiles": daemon.profiles.list_profiles(), "lastActive": daemon.profiles.last_active},
                 )
                 return
+            if path == "/api/update":
+                self._send_json(HTTPStatus.OK, daemon.update_status())
+                return
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
 
         def do_POST(self) -> None:
@@ -637,6 +685,15 @@ def build_http_server(daemon: FizzDaemon, host: str = DEFAULT_HOST, port: int = 
                     daemon._handle_key_press(idx)
                     self._send_json(HTTPStatus.OK, {"ok": True})
                     return
+                if path == "/api/update/check":
+                    self._send_json(HTTPStatus.OK, daemon.check_for_updates())
+                    return
+                if path == "/api/update/dismiss":
+                    self._send_json(HTTPStatus.OK, daemon.dismiss_update())
+                    return
+                if path == "/api/update/apply":
+                    self._send_json(HTTPStatus.OK, daemon.apply_update())
+                    return
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
             except Exception as exc:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
@@ -677,7 +734,7 @@ def run_daemon(
     configure_windows_daemon_priority()
 
     transport: BaseHidTransport = MockHidTransport() if mock else WindowsHidTransport()
-    daemon = FizzDaemon(transport=transport)
+    daemon = FizzDaemon(transport=transport, auto_check_updates=True)
     daemon.start()
     server = build_http_server(daemon, host=host, port=port)
 
@@ -690,7 +747,48 @@ def run_daemon(
             tray.stop()
         server.shutdown()
 
+    def restart_all() -> None:
+        time.sleep(0.15)
+        launcher = Path(__file__).resolve().parent.parent / "launcher.pyw"
+        relaunch_cmd = [_resolve_pythonw() if IS_WINDOWS else sys.executable, str(launcher)]
+        if mock:
+            relaunch_cmd.append("--mock")
+        if with_tray:
+            relaunch_cmd.append("--tray")
+        relaunch_cmd.append("--open-ui")
+        status_url = f"{url}/api/status"
+        helper = (
+            "import subprocess, time, urllib.request\n"
+            "for _ in range(30):\n"
+            "    try:\n"
+            f"        urllib.request.urlopen({status_url!r}, timeout=0.3).close()\n"
+            "        time.sleep(0.2)\n"
+            "    except Exception:\n"
+            "        break\n"
+            "time.sleep(0.3)\n"
+            f"subprocess.Popen({relaunch_cmd!r}, close_fds=True)\n"
+        )
+        creation_flags = 0
+        if IS_WINDOWS:
+            creation_flags = (
+                getattr(subprocess, "DETACHED_PROCESS", 0)
+                | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+                | getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            )
+        try:
+            subprocess.Popen(
+                [sys.executable, "-c", helper],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                close_fds=True,
+                creationflags=creation_flags,
+            )
+        except Exception:
+            pass
+        shutdown_all()
+
     daemon.set_shutdown_callback(shutdown_all)
+    daemon.set_restart_callback(restart_all)
 
     if with_tray:
         icon_path = Path(__file__).parent / "web" / "logo.ico"

@@ -629,6 +629,116 @@
   }
   .switch.on { background: var(--accent); border-color: var(--accent); }
   .switch.on::after { transform: translateX(16px); background: #fff; }
+  #btnSettings { position: relative; }
+  .update-dot {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 2px var(--control);
+    pointer-events: none;
+  }
+  .update-toast {
+    position: fixed;
+    right: 14px;
+    bottom: 14px;
+    width: 292px;
+    background: #1c1c1c;
+    border: 1px solid var(--border-hi);
+    border-radius: 8px;
+    padding: 12px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+    z-index: 65;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .update-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .update-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .update-title-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    flex-shrink: 0;
+  }
+  .update-sha {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: #b5b5b5;
+  }
+  .update-close {
+    width: 24px;
+    height: 24px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    color: #b5b5b5;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .update-close:hover {
+    background: var(--control);
+    border-color: var(--border-hi);
+    color: var(--text);
+  }
+  .update-close svg {
+    width: 14px;
+    height: 14px;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 2;
+    stroke-linecap: round;
+  }
+  .update-msg {
+    font-size: 12px;
+    line-height: 1.4;
+    color: #b5b5b5;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .update-err {
+    font-size: 12px;
+    line-height: 1.35;
+    color: #f87171;
+  }
+  .update-card {
+    background: #141414;
+    border: 1px solid var(--border-hi);
+    border-radius: 6px;
+    padding: 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .update-idle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    color: #b5b5b5;
+  }
 </style>
 </head>
 <body>
@@ -682,6 +792,7 @@
       </div>
       <button class="icon-btn" id="btnSettings" title="Settings">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span id="settingsUpdateDot" class="update-dot hidden"></span>
       </button>
     </div>
   </header>
@@ -706,6 +817,22 @@
         <button data-close="ask">Ask</button>
         <button data-close="tray">Tray</button>
         <button data-close="exit">Exit</button>
+      </div>
+    </div>
+    <div class="group" id="settingsUpdateGroup">
+      <div class="group-title">Updates</div>
+      <div id="settingsUpdateCard" class="update-card hidden">
+        <div class="update-head">
+          <span class="update-title"><span class="update-title-dot"></span>Update available</span>
+          <span id="settingsUpdateSha" class="update-sha"></span>
+        </div>
+        <div id="settingsUpdateMsg" class="update-msg"></div>
+        <div id="settingsUpdateErr" class="update-err hidden"></div>
+        <button class="btn primary" id="btnSettingsUpdate" style="width:100%">Update Now</button>
+      </div>
+      <div id="settingsUpdateIdle" class="update-idle-row">
+        <span id="settingsUpdateStatus">Up to date</span>
+        <button class="btn" id="btnCheckUpdate">Check</button>
       </div>
     </div>
     <button class="btn primary" id="btnQuitAll" style="width:100%">
@@ -819,6 +946,7 @@ let lastFrame = [];
 let undoStack = [];
 let shuttingDown = false;
 let selectedProfile = "";
+let updateState = { checking: false, checked: false, updating: false, available: false, dismissed: false, message: "", remoteSha: "", localSha: "", error: null };
 
 async function api(method, path, body) {
   const res = await fetch(path, {
@@ -1049,6 +1177,94 @@ function syncSettingsUi() {
   });
 }
 
+function syncUpdateUi() {
+  const toast = document.getElementById("updateToast");
+  const dot = document.getElementById("settingsUpdateDot");
+  const card = document.getElementById("settingsUpdateCard");
+  const idle = document.getElementById("settingsUpdateIdle");
+  const statusEl = document.getElementById("settingsUpdateStatus");
+  const btnCheck = document.getElementById("btnCheckUpdate");
+  const btnPopup = document.getElementById("btnPopupUpdate");
+  const btnSettings = document.getElementById("btnSettingsUpdate");
+  const popupErr = document.getElementById("popupUpdateErr");
+  const settingsErr = document.getElementById("settingsUpdateErr");
+
+  const avail = Boolean(updateState.available);
+  const dismissed = Boolean(updateState.dismissed);
+  const updating = Boolean(updateState.updating);
+
+  // Show popup until crossed; once crossed, move notice + dot indicator to Settings
+  toast.classList.toggle("hidden", !(avail && !dismissed));
+  dot.classList.toggle("hidden", !(avail && dismissed));
+  card.classList.toggle("hidden", !avail);
+  idle.classList.toggle("hidden", avail);
+
+  const shaLabel = updateState.remoteSha ? updateState.remoteSha : "";
+  const msgLabel = updateState.message || "A newer version is available on GitHub.";
+  document.getElementById("popupUpdateSha").textContent = shaLabel;
+  document.getElementById("popupUpdateMsg").textContent = msgLabel;
+  document.getElementById("settingsUpdateSha").textContent = shaLabel;
+  document.getElementById("settingsUpdateMsg").textContent = msgLabel;
+
+  const errText = updateState.error || "";
+  popupErr.textContent = errText;
+  popupErr.classList.toggle("hidden", !errText);
+  settingsErr.textContent = errText;
+  settingsErr.classList.toggle("hidden", !errText);
+
+  btnPopup.disabled = updating;
+  btnSettings.disabled = updating;
+  btnPopup.textContent = updating ? "Updating..." : "Update Now";
+  btnSettings.textContent = updating ? "Updating..." : "Update Now";
+
+  btnCheck.disabled = Boolean(updateState.checking);
+  if (updateState.checking) {
+    statusEl.textContent = "Checking GitHub...";
+  } else if (errText) {
+    statusEl.textContent = "Check failed";
+  } else if (updateState.localSha) {
+    statusEl.textContent = `Up to date (${updateState.localSha})`;
+  } else {
+    statusEl.textContent = "Up to date";
+  }
+}
+
+async function loadUpdateState(retries = 10) {
+  if (shuttingDown) return;
+  try {
+    updateState = await api("GET", "/api/update");
+    syncUpdateUi();
+    if (updateState.checking && retries > 0) {
+      setTimeout(() => loadUpdateState(retries - 1), 800);
+    }
+  } catch (e) {}
+}
+
+async function runAppUpdate() {
+  if (updateState.updating) return;
+  updateState.updating = true;
+  updateState.error = null;
+  syncUpdateUi();
+  try {
+    const res = await api("POST", "/api/update/apply", {});
+    if (res.ok) {
+      shuttingDown = true;
+      document.getElementById("btnPopupUpdate").textContent = "Restarting...";
+      document.getElementById("btnSettingsUpdate").textContent = "Restarting...";
+      document.getElementById("popupUpdateMsg").textContent = "Update installed. Restarting app...";
+      document.getElementById("settingsUpdateMsg").textContent = "Update installed. Restarting app...";
+      return;
+    }
+    updateState.updating = false;
+    updateState.error = res.error || "Update failed";
+    syncUpdateUi();
+  } catch (e) {
+    updateState.updating = false;
+    updateState.error = "Could not reach daemon";
+    syncUpdateUi();
+  }
+}
+
 function renderProfileMenu(names) {
   const menu = document.getElementById("profileMenu");
   const label = document.getElementById("profileTriggerLabel");
@@ -1179,6 +1395,7 @@ async function init() {
   syncControls();
   syncSettingsUi();
   loadProfiles();
+  loadUpdateState();
   pollFrame();
 
   let missedPings = 0;
@@ -1341,6 +1558,28 @@ async function init() {
     try { await api("POST", "/api/shutdown", {}); } catch (e) {}
     window.close();
   };
+  document.getElementById("btnDismissUpdate").onclick = async () => {
+    try {
+      updateState = await api("POST", "/api/update/dismiss", {});
+    } catch (e) {
+      updateState.dismissed = true;
+    }
+    syncUpdateUi();
+  };
+  document.getElementById("btnPopupUpdate").onclick = runAppUpdate;
+  document.getElementById("btnSettingsUpdate").onclick = runAppUpdate;
+  document.getElementById("btnCheckUpdate").onclick = async () => {
+    updateState.checking = true;
+    updateState.error = null;
+    syncUpdateUi();
+    try {
+      updateState = await api("POST", "/api/update/check", {});
+    } catch (e) {
+      updateState.checking = false;
+      updateState.error = "Update check failed";
+    }
+    syncUpdateUi();
+  };
 
   let resizeTimer = null;
   function saveWindowSize() {
@@ -1405,6 +1644,20 @@ window.addEventListener("keydown", (e) => {
 
 init();
 </script>
+  <div id="updateToast" class="update-toast hidden" role="dialog" aria-label="Update available">
+    <div class="update-head">
+      <span class="update-title"><span class="update-title-dot"></span>Update available</span>
+      <div class="row">
+        <span id="popupUpdateSha" class="update-sha"></span>
+        <button class="update-close" id="btnDismissUpdate" title="Dismiss to Settings" aria-label="Dismiss update popup">
+          <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+    </div>
+    <div id="popupUpdateMsg" class="update-msg"></div>
+    <div id="popupUpdateErr" class="update-err hidden"></div>
+    <button class="btn primary" id="btnPopupUpdate" style="width:100%">Update Now</button>
+  </div>
   <div id="effectTooltip" class="eff-tooltip"></div>
 </body>
 </html>
