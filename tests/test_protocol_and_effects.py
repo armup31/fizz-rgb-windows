@@ -10,6 +10,22 @@ from pathlib import Path
 from fizz_win.daemon import FizzDaemon, ProfileStore, SettingsStore, build_http_server
 from fizz_win.effects import EFFECT_BY_ID, EFFECT_CATALOG, EffectEngine, OFF
 from fizz_win.hid_windows import HidDeviceInfo, MockHidTransport, score_device_candidate
+from fizz_win.key_capture_windows import (
+    RI_KEY_E0,
+    VK_CONTROL,
+    VK_LCONTROL,
+    VK_LMENU,
+    VK_LSHIFT,
+    VK_MENU,
+    VK_RCONTROL,
+    VK_RMENU,
+    VK_RSHIFT,
+    VK_SHIFT,
+    WindowsKeyCapture,
+    device_path_matches_vid_pid,
+    resolve_raw_vk,
+)
+from fizz_win.tray_windows import _TrayMenuLayout, _compute_popup_pos
 from fizz_win.protocol import (
     K617_LAYOUT,
     KEY_COUNT,
@@ -64,6 +80,36 @@ class TestProtocol(unittest.TestCase):
         vendor_perkey = HidDeviceInfo(r"\\?\hid#vid_258a&pid_0049&mi_01&col02#3", 0x258A, 0x0049, 1, 0xFF00, 0x0002, 382, 0, 0)
         ranked = sorted([boot_kbd, vendor_other, vendor_perkey], key=score_device_candidate, reverse=True)
         self.assertEqual(ranked[0].path, vendor_perkey.path)
+
+    def test_raw_input_device_filter_and_vk_resolution(self) -> None:
+        self.assertTrue(device_path_matches_vid_pid(r"\\?\HID#VID_258A&PID_0049&MI_00#7&1234&0&0000#{884b96c3}"))
+        self.assertFalse(device_path_matches_vid_pid(r"\\?\HID#VID_046D&PID_C52B&MI_00#7&1234&0&0000#{884b96c3}"))
+        self.assertFalse(device_path_matches_vid_pid(r"\\?\ACPI#MSFT0001#4&1234&0#{884b96c3}"))
+        self.assertEqual(resolve_raw_vk(VK_SHIFT, 0x2A, 0), VK_LSHIFT)
+        self.assertEqual(resolve_raw_vk(VK_SHIFT, 0x36, 0), VK_RSHIFT)
+        self.assertEqual(resolve_raw_vk(VK_CONTROL, 0x1D, 0), VK_LCONTROL)
+        self.assertEqual(resolve_raw_vk(VK_CONTROL, 0x1D, RI_KEY_E0), VK_RCONTROL)
+        self.assertEqual(resolve_raw_vk(VK_MENU, 0x38, 0), VK_LMENU)
+        self.assertEqual(resolve_raw_vk(VK_MENU, 0x38, RI_KEY_E0), VK_RMENU)
+
+        events = []
+        cap = WindowsKeyCapture(on_press=lambda idx: events.append(("down", idx)), on_release=lambda idx: events.append(("up", idx)))
+        cap._emit_key_event(0x57, False)
+        cap._emit_key_event(0x57, False)  # repeat suppressed
+        cap._emit_key_event(0x57, True)
+        self.assertEqual(events, [("down", KEY_ID_TO_INDEX["W"]), ("up", KEY_ID_TO_INDEX["W"])])
+
+    def test_tray_menu_layout_and_popup_clamping(self) -> None:
+        layout = _TrayMenuLayout(120)
+        # Header and separator should not hit items; each row center hits its index
+        self.assertEqual(layout.hit_test(layout.width // 2, 10), -1)
+        self.assertEqual(layout.hit_test(layout.width // 2, layout.sep_y), -1)
+        for i, (_iid, _lbl, top, bottom) in enumerate(layout.rows):
+            self.assertEqual(layout.hit_test(layout.width // 2, (top + bottom) // 2), i)
+        # Popup above bottom taskbar clamps inside work area
+        x, y = _compute_popup_pos(1910, 1060, layout.width, layout.height, (0, 0, 1920, 1032), layout.gap)
+        self.assertEqual(x, 1920 - layout.width - layout.gap)
+        self.assertEqual(y, 1032 - layout.height - layout.gap)
 
 
 class TestEffectsAndDaemon(unittest.TestCase):

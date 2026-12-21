@@ -31,6 +31,7 @@ from .tray_windows import (
     ask_close_preference_windows,
     close_ui_windows,
     dedupe_autostart_on_boot,
+    enable_dpi_awareness,
     get_windows_autostart,
     open_ui_window,
     release_single_instance_mutex,
@@ -731,6 +732,7 @@ def run_daemon(
         return
 
     dedupe_autostart_on_boot()
+    enable_dpi_awareness()
     configure_windows_daemon_priority()
 
     transport: BaseHidTransport = MockHidTransport() if mock else WindowsHidTransport()
@@ -799,6 +801,7 @@ def run_daemon(
             on_toggle_autostart=lambda: daemon.settings.update({"autostart": not get_windows_autostart()}),
             get_autostart=get_windows_autostart,
             on_exit=shutdown_all,
+            get_running=lambda: daemon._running,
         )
         tray.start()
 
