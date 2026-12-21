@@ -595,32 +595,60 @@ def _draw_menu_icon(
     stroke: float,
     argb: int,
 ) -> None:
-    r = size * 0.5
-    if item_id == 1001:  # Open window
-        bw = size * 0.94
-        bh = size * 0.78
-        bx = cx - bw * 0.5
-        by = cy - bh * 0.5
-        gdip.stroke_round_rect(g, bx, by, bw, bh, size * 0.15, argb, stroke)
-        gdip.draw_line(g, bx, by + bh * 0.34, bx + bw, by + bh * 0.34, argb, max(1.1, stroke * 0.85))
-    elif item_id == 1002:  # Power symbol
-        ps = size * 0.82
-        gdip.draw_arc(g, cx - ps * 0.5, cy - ps * 0.5 + size * 0.04, ps, ps, -52.0, 284.0, argb, stroke)
-        gdip.draw_line(g, cx, cy - r * 0.88, cx, cy - r * 0.08, argb, stroke)
-    elif item_id == 1003:  # Windows startup (4-pane mark)
-        sq = size * 0.38
-        gap = size * 0.14
-        ox = cx - sq - gap * 0.5
-        oy = cy - sq - gap * 0.5
-        for dx, dy in ((0.0, 0.0), (sq + gap, 0.0), (0.0, sq + gap), (sq + gap, sq + gap)):
-            gdip.stroke_round_rect(g, ox + dx, oy + dy, sq, sq, max(1.0, size * 0.07), argb, max(1.1, stroke * 0.88))
-    elif item_id == 1004:  # Exit arrow
-        gdip.draw_line(g, cx - r * 0.82, cy - r * 0.78, cx - r * 0.82, cy + r * 0.78, argb, stroke)
-        gdip.draw_line(g, cx - r * 0.82, cy - r * 0.78, cx - r * 0.15, cy - r * 0.78, argb, stroke)
-        gdip.draw_line(g, cx - r * 0.82, cy + r * 0.78, cx - r * 0.15, cy + r * 0.78, argb, stroke)
-        gdip.draw_line(g, cx - r * 0.22, cy, cx + r * 0.82, cy, argb, stroke)
-        gdip.draw_line(g, cx + r * 0.36, cy - r * 0.44, cx + r * 0.82, cy, argb, stroke)
-        gdip.draw_line(g, cx + r * 0.36, cy + r * 0.44, cx + r * 0.82, cy, argb, stroke)
+    # Map Lucide 24x24 coordinates directly into icon box to match index.html SVGs
+    u = size / 24.0
+    ox = cx - size * 0.5
+    oy = cy - size * 0.5
+
+    def px(x: float) -> float:
+        return ox + x * u
+
+    def py(y: float) -> float:
+        return oy + y * u
+
+    def line(x1: float, y1: float, x2: float, y2: float) -> None:
+        gdip.draw_line(g, px(x1), py(y1), px(x2), py(y2), argb, stroke)
+
+    if item_id == 1001:  # external-link (open app window)
+        line(18, 13, 18, 19)
+        line(18, 19, 16, 21)
+        line(16, 21, 5, 21)
+        line(5, 21, 3, 19)
+        line(3, 19, 3, 8)
+        line(3, 8, 5, 6)
+        line(5, 6, 11, 6)
+        line(15, 3, 21, 3)
+        line(21, 3, 21, 9)
+        line(10, 14, 21, 3)
+    elif item_id == 1002:  # power (exact path from index.html)
+        gdip.draw_arc(g, px(3), py(3), 18 * u, 18 * u, -45.0, 270.0, argb, stroke)
+        line(12, 2, 12, 12)
+    elif item_id == 1003:  # minimal 4-pane window grid
+        line(4, 4, 10.5, 4)
+        line(10.5, 4, 10.5, 10.5)
+        line(10.5, 10.5, 4, 10.5)
+        line(4, 10.5, 4, 4)
+        line(13.5, 4, 20, 4)
+        line(20, 4, 20, 10.5)
+        line(20, 10.5, 13.5, 10.5)
+        line(13.5, 10.5, 13.5, 4)
+        line(4, 13.5, 10.5, 13.5)
+        line(10.5, 13.5, 10.5, 20)
+        line(10.5, 20, 4, 20)
+        line(4, 20, 4, 13.5)
+        line(13.5, 13.5, 20, 13.5)
+        line(20, 13.5, 20, 20)
+        line(20, 20, 13.5, 20)
+        line(13.5, 20, 13.5, 13.5)
+    elif item_id == 1004:  # log-out (exact path from index.html)
+        line(9, 21, 5, 21)
+        line(5, 21, 3, 19)
+        line(3, 19, 3, 5)
+        line(3, 5, 5, 3)
+        line(5, 3, 9, 3)
+        line(16, 17, 21, 12)
+        line(21, 12, 16, 7)
+        line(21, 12, 9, 12)
 
 
 def _paint_menu_dc(
@@ -676,7 +704,8 @@ def _paint_menu_dc(
             dot_col = _argb(255, "#30a46c" if running else "#d93036")
             gdip.fill_circle(g, w - 14 * s - dot_sz, (layout.header_h + 3 * s - dot_sz) * 0.5, dot_sz, dot_col)
 
-        stroke = max(1.3, 1.55 * s)
+        # Match index.html SVG weight (1.8px on 24x24 viewBox scaled to 14px ≈ 1.05px)
+        stroke = max(1.0, (layout.icon_size / 24.0) * 1.9)
         for idx, (item_id, _label, top, bottom) in enumerate(layout.rows):
             is_hover = idx == hover_idx
             is_exit = item_id == 1004
