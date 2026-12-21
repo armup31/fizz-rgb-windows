@@ -818,8 +818,11 @@ def run_daemon(
             relaunch_cmd.append("--tray")
         relaunch_cmd.append("--open-ui")
         status_url = f"{url}/api/status"
+        pending = daemon.updater.consume_pending_apply()
+        pending_dir_str, deferred_pairs, marker_path_str = pending if pending else (None, [], None)
+        marker_sha = daemon.updater.status().get("remoteShaFull") if marker_path_str else None
         helper = (
-            "import subprocess, time, urllib.request\n"
+            "import pathlib, shutil, subprocess, time, urllib.request\n"
             "for _ in range(30):\n"
             "    try:\n"
             f"        urllib.request.urlopen({status_url!r}, timeout=0.3).close()\n"
@@ -827,6 +830,21 @@ def run_daemon(
             "    except Exception:\n"
             "        break\n"
             "time.sleep(0.3)\n"
+            f"deferred = {deferred_pairs!r}\n"
+            "all_ok = True\n"
+            "for src, dst in deferred:\n"
+            "    try:\n"
+            "        pathlib.Path(dst).parent.mkdir(parents=True, exist_ok=True)\n"
+            "        shutil.copy2(src, dst)\n"
+            "    except Exception:\n"
+            "        all_ok = False\n"
+            f"if all_ok and {marker_path_str!r} and {marker_sha!r}:\n"
+            "    try:\n"
+            f"        pathlib.Path({marker_path_str!r}).write_text({marker_sha!r} + '\\n', encoding='utf-8')\n"
+            "    except Exception:\n"
+            "        pass\n"
+            f"if all_ok and {pending_dir_str!r}:\n"
+            f"    shutil.rmtree({pending_dir_str!r}, ignore_errors=True)\n"
             f"subprocess.Popen({relaunch_cmd!r}, close_fds=True)\n"
         )
         creation_flags = 0

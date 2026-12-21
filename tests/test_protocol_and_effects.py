@@ -443,6 +443,54 @@ class TestEffectsAndDaemon(unittest.TestCase):
                 server.server_close()
                 daemon.stop()
 
+    def test_updater_skips_identical_and_defers_locked_files(self) -> None:
+        from unittest import mock
+        import shutil as _shutil
+
+        with tempfile.TemporaryDirectory() as td:
+            app_dir = Path(td) / "app"
+            (app_dir / "fizz_win").mkdir(parents=True)
+            init_file = app_dir / "fizz_win" / "__init__.py"
+            init_file.write_text('__version__ = "1.0.0"\n', encoding="utf-8")
+            launcher_file = app_dir / "launcher.pyw"
+            launcher_file.write_text("# same\n", encoding="utf-8")
+            font_file = app_dir / "fizz_win" / "locked.ttf"
+            font_file.write_bytes(b"OLD_FONT")
+
+            sha_new = "4" * 40
+
+            def fake_fetch(_url: str) -> dict:
+                return {"sha": sha_new, "commit": {"message": "font update", "committer": {}, "tree": {}}}
+
+            def fake_download(_url: str, dest: Path) -> None:
+                with zipfile.ZipFile(dest, "w") as zf:
+                    zf.writestr("fizz-rgb-windows-main/fizz_win/__init__.py", '__version__ = "1.0.0"\n')
+                    zf.writestr("fizz-rgb-windows-main/launcher.pyw", "# same\n")
+                    zf.writestr("fizz-rgb-windows-main/fizz_win/locked.ttf", b"NEW_FONT")
+
+            updater = GitHubUpdater(app_dir=app_dir, fetch_json=fake_fetch, download_file=fake_download)
+            real_copy2 = _shutil.copy2
+
+            def selective_copy2(src, dst, *args, **kwargs):
+                if Path(dst).resolve() == font_file.resolve():
+                    raise PermissionError(32, "being used by another process")
+                return real_copy2(src, dst, *args, **kwargs)
+
+            with mock.patch("fizz_win.updater.shutil.copy2", side_effect=selective_copy2):
+                res = updater.apply()
+
+            self.assertTrue(res["ok"])
+            # Marker must stay unwritten until the deferred file is copied after exit
+            self.assertFalse((app_dir / COMMIT_MARKER_FILE).exists())
+            pending = updater.consume_pending_apply()
+            self.assertIsNotNone(pending)
+            pending_dir, deferred, marker_path = pending
+            self.assertEqual(len(deferred), 1)
+            self.assertEqual(Path(deferred[0][1]).resolve(), font_file.resolve())
+            self.assertEqual(Path(marker_path).resolve(), (app_dir / COMMIT_MARKER_FILE).resolve())
+            self.assertEqual(Path(deferred[0][0]).read_bytes(), b"NEW_FONT")
+            _shutil.rmtree(pending_dir, ignore_errors=True)
+
 
 if __name__ == "__main__":
     unittest.main()

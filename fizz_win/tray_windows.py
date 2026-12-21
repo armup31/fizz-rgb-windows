@@ -556,33 +556,39 @@ class _TrayMenuLayout:
         return -1
 
 
-def _load_bundled_fonts(fonts_dir: Path) -> list[str]:
-    loaded: list[str] = []
+def _load_bundled_fonts(fonts_dir: Path) -> list[tuple[str, int, object]]:
+    """Load bundled TTFs from RAM via AddFontMemResourceEx so updater never hits WinError 32."""
+    loaded: list[tuple[str, int, object]] = []
     if not IS_WINDOWS or not fonts_dir.exists():
         return loaded
     from ctypes import wintypes
 
     gdi32 = ctypes.WinDLL("gdi32", use_last_error=False)
-    gdi32.AddFontResourceExW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, ctypes.c_void_p]
-    gdi32.AddFontResourceExW.restype = ctypes.c_int
-    FR_PRIVATE = 0x10
+    gdi32.AddFontMemResourceEx.argtypes = [ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p, ctypes.POINTER(wintypes.DWORD)]
+    gdi32.AddFontMemResourceEx.restype = wintypes.HANDLE
     for name in ("SpaceGrotesk-Regular.ttf", "SpaceGrotesk-Bold.ttf", "RobotoMono-Regular.ttf"):
         p = fonts_dir / name
-        if p.exists() and gdi32.AddFontResourceExW(str(p), FR_PRIVATE, None) > 0:
-            loaded.append(str(p))
+        if not p.exists():
+            continue
+        data = p.read_bytes()
+        buf = ctypes.create_string_buffer(data, len(data))
+        count = wintypes.DWORD(0)
+        handle = gdi32.AddFontMemResourceEx(buf, len(data), None, ctypes.byref(count))
+        if handle and count.value > 0:
+            loaded.append((name, int(handle), buf))
     return loaded
 
 
-def _unload_bundled_fonts(paths: list[str]) -> None:
-    if not IS_WINDOWS or not paths:
+def _unload_bundled_fonts(fonts: list[tuple[str, int, object]]) -> None:
+    if not IS_WINDOWS or not fonts:
         return
     from ctypes import wintypes
 
     gdi32 = ctypes.WinDLL("gdi32", use_last_error=False)
-    gdi32.RemoveFontResourceExW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, ctypes.c_void_p]
-    gdi32.RemoveFontResourceExW.restype = wintypes.BOOL
-    for p in paths:
-        gdi32.RemoveFontResourceExW(p, 0x10, None)
+    gdi32.RemoveFontMemResourceEx.argtypes = [wintypes.HANDLE]
+    gdi32.RemoveFontMemResourceEx.restype = wintypes.BOOL
+    for _name, handle, _buf in fonts:
+        gdi32.RemoveFontMemResourceEx(handle)
 
 
 def _draw_menu_icon(
@@ -1026,7 +1032,7 @@ class WindowsTrayIcon:
 
         fonts_dir = self._icon_path.parent / "fonts"
         loaded_fonts = _load_bundled_fonts(fonts_dir)
-        has_bold_face = any("SpaceGrotesk-Bold" in p for p in loaded_fonts)
+        has_bold_face = any("SpaceGrotesk-Bold" in name for name, _h, _b in loaded_fonts)
         gdip = _GdiPlusRenderer()
 
         menu_state = {

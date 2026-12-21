@@ -10,6 +10,8 @@ import zipfile
 from pathlib import Path
 from typing import Callable, Optional
 
+from .logger import get_logger
+
 GITHUB_REPO = "armup31/fizz-rgb-windows"
 GITHUB_BRANCH = "main"
 COMMIT_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/commits/{GITHUB_BRANCH}"
@@ -19,6 +21,7 @@ COMMIT_MARKER_FILE = ".fizz-commit"
 
 IS_WINDOWS = sys.platform == "win32"
 _SUBPROCESS_FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0) if IS_WINDOWS else 0
+_log = get_logger("updater")
 
 
 def _default_fetch_json(url: str, timeout: float = 6.0) -> dict:
@@ -65,6 +68,13 @@ class GitHubUpdater:
         self._date: str = ""
         self._url: str = f"https://github.com/{GITHUB_REPO}"
         self._error: Optional[str] = None
+        self._pending_apply: Optional[tuple[str, list[tuple[str, str]], Optional[str]]] = None
+
+    def consume_pending_apply(self) -> Optional[tuple[str, list[tuple[str, str]], Optional[str]]]:
+        with self._lock:
+            pending = self._pending_apply
+            self._pending_apply = None
+            return pending
 
     def _is_git_repo(self) -> bool:
         return (self.app_dir / ".git").exists() and shutil.which("git") is not None
@@ -246,6 +256,8 @@ class GitHubUpdater:
             if not (src_root / "fizz_win" / "__init__.py").exists() or not (src_root / "launcher.pyw").exists():
                 raise RuntimeError("Downloaded archive is missing core app files")
 
+            deferred: list[tuple[str, str]] = []
+            pending_dir: Optional[Path] = None
             for src_file in src_root.rglob("*"):
                 if not src_file.is_file():
                     continue
@@ -253,10 +265,33 @@ class GitHubUpdater:
                 if ".git" in rel.parts:
                     continue
                 dst_file = self.app_dir / rel
+                # Skip identical files so locked unchanged assets (fonts, icons) are never rewritten
+                if dst_file.exists():
+                    try:
+                        if dst_file.stat().st_size == src_file.stat().st_size and dst_file.read_bytes() == src_file.read_bytes():
+                            continue
+                    except OSError:
+                        pass
                 dst_file.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(src_file, dst_file)
+                try:
+                    shutil.copy2(src_file, dst_file)
+                except OSError as exc:
+                    if getattr(exc, "winerror", None) == 32 or isinstance(exc, PermissionError):
+                        if pending_dir is None:
+                            pending_dir = Path(tempfile.mkdtemp(prefix="fizz-pending-"))
+                        staged = pending_dir / rel
+                        staged.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(src_file, staged)
+                        deferred.append((str(staged), str(dst_file)))
+                        _log.warning("Deferred locked update file %s: %s", rel, exc)
+                    else:
+                        raise
 
-        if remote_sha:
+        if deferred and pending_dir is not None:
+            marker_path = str(self.app_dir / COMMIT_MARKER_FILE) if remote_sha and not self._is_git_repo() else None
+            with self._lock:
+                self._pending_apply = (str(pending_dir), deferred, marker_path)
+        elif remote_sha:
             self._write_commit_marker(remote_sha)
         return remote_sha
 
@@ -292,6 +327,7 @@ class GitHubUpdater:
                 }
         except Exception as exc:
             err_msg = str(exc)
+            _log.error("Update apply failed: %s", err_msg)
             with self._lock:
                 self._error = err_msg
             return {"ok": False, "error": err_msg}
