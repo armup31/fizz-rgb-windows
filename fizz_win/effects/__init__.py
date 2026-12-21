@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from ..protocol import K617_LAYOUT, KEY_COUNT, parse_color
-from ..sensors_windows import WindowsAudioSensor, WindowsScreenSensor, WindowsSystemSensors
+from ..sensors_windows import WindowsAudioSensor, WindowsFftAudioSensor, WindowsScreenSensor, WindowsSystemSensors
 from .base import (
     EFFECT_CLASSES,
     EFFECT_REGISTRY,
@@ -31,6 +31,14 @@ _BUILTIN_MODULES = (
     "games",
     "custom",
 )
+
+OVERLAY_IDS: Dict[str, str] = {
+    "ripple": "reactive-ripple",
+    "spark": "reactive-spark",
+    "trace": "rd-trace",
+    "swift": "rd-swift",
+}
+OVERLAY_BASE_DIM = 0.55
 
 
 def _load_all_effect_modules() -> None:
@@ -88,9 +96,15 @@ class EffectEngine:
         self._rng = random.Random(617)
         self._sys = WindowsSystemSensors()
         self._audio = WindowsAudioSensor()
+        self._fft_audio = WindowsFftAudioSensor()
         self._screen = WindowsScreenSensor()
         self._instances: Dict[str, BaseEffect] = {
             eid: cls(self._rng) for eid, cls in EFFECT_CLASSES.items()
+        }
+        self._overlays: Dict[str, BaseEffect] = {
+            name: EFFECT_CLASSES[eid](self._rng)
+            for name, eid in OVERLAY_IDS.items()
+            if eid in EFFECT_CLASSES
         }
         self._last_rendered: List[RGB] = [OFF] * KEY_COUNT
         self._transition_from: List[RGB] = [OFF] * KEY_COUNT
@@ -100,14 +114,29 @@ class EffectEngine:
 
     def shutdown(self) -> None:
         self._audio.stop()
+        self._fft_audio.stop()
         self._screen.stop()
 
-    def needs_key_capture(self) -> bool:
+    def _active_is_reactive(self) -> bool:
         active = self._instances.get(self.state.effect_id)
         return active is not None and type(active).on_key_press is not BaseEffect.on_key_press
 
+    def _active_overlay(self) -> Optional[BaseEffect]:
+        if self.state.overlay == "none" or self._active_is_reactive():
+            return None
+        return self._overlays.get(self.state.overlay)
+
+    def needs_key_capture(self) -> bool:
+        return self._active_is_reactive() or self._active_overlay() is not None
+
     def audio_status(self) -> dict:
         return self._audio.status()
+
+    def fft_audio_status(self) -> dict:
+        return self._fft_audio.status()
+
+    def screen_status(self) -> dict:
+        return self._screen.status()
 
     def resolve_effect_id(self, name: str) -> str:
         low = name.strip().lower()
@@ -150,6 +179,12 @@ class EffectEngine:
                 self.state.tonality = kwargs["tonality"]
         if "vibrancy" in kwargs and kwargs["vibrancy"] is not None:
             self.state.vibrancy = max(0.4, min(2.0, float(kwargs["vibrancy"])))
+        if "overlay" in kwargs and kwargs["overlay"] is not None:
+            ov = str(kwargs["overlay"]).strip().lower()
+            if ov == "none" or ov in self._overlays:
+                if ov != self.state.overlay and ov in self._overlays:
+                    self._overlays[ov].reset()
+                self.state.overlay = ov
 
     def trigger_transition(self) -> None:
         self._transition_from = list(self._last_rendered)
@@ -205,8 +240,12 @@ class EffectEngine:
             return
         ts = now if now is not None else time.perf_counter()
         active = self._instances.get(self.state.effect_id)
-        if active is not None:
+        if active is not None and type(active).on_key_press is not BaseEffect.on_key_press:
             active.on_key_press(led_index, ts)
+            return
+        overlay = self._active_overlay()
+        if overlay is not None:
+            overlay.on_key_press(led_index, ts)
 
     def render(self, now: Optional[float] = None) -> List[RGB]:
         if now is None:
@@ -223,7 +262,12 @@ class EffectEngine:
             sys=self._sys,
             audio=self._audio,
             screen=self._screen,
+            fft_audio=self._fft_audio,
         )
         effect = self._instances.get(self.state.effect_id)
         frame = effect.render(ctx) if effect is not None else [self.state.color] * KEY_COUNT
+        overlay = self._active_overlay()
+        if overlay is not None:
+            ov_frame = overlay.render(ctx)
+            frame = [add_rgb(scale_rgb(frame[i], OVERLAY_BASE_DIM), ov_frame[i]) for i in range(KEY_COUNT)]
         return self._apply_transition(frame, now)

@@ -739,6 +739,35 @@
     font-size: 12px;
     color: #b5b5b5;
   }
+  #settingsPopover {
+    width: 276px;
+    max-height: calc(100vh - 64px);
+    overflow-y: auto;
+  }
+  .diag-grid {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 4px 10px;
+    font-size: 11.5px;
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+  }
+  .diag-grid .k { color: #9a9a9a; }
+  .diag-grid .v { color: var(--text); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .key.selected {
+    outline: 2px solid #ededed;
+    outline-offset: 1px;
+    z-index: 2;
+  }
+  .paint-btn {
+    height: 26px;
+    padding: 0 8px;
+    font-size: 11.5px;
+  }
+  .paint-sep {
+    font-size: 11.5px;
+    color: #9a9a9a;
+  }
 </style>
 </head>
 <body>
@@ -811,6 +840,10 @@
       <span>Run on Windows startup</span>
       <button id="toggleAutostart" class="switch" aria-label="Run on Windows startup"></button>
     </div>
+    <div class="setting-row">
+      <span>Start minimized to tray</span>
+      <button id="toggleStartMin" class="switch" aria-label="Start minimized to tray"></button>
+    </div>
     <div class="group">
       <div class="group-title">When window closes</div>
       <div class="seg stretch" id="closeModeTabs">
@@ -833,6 +866,22 @@
       <div id="settingsUpdateIdle" class="update-idle-row">
         <span id="settingsUpdateStatus">Up to date</span>
         <button class="btn" id="btnCheckUpdate">Check</button>
+      </div>
+    </div>
+    <div class="group" id="settingsDiagGroup">
+      <div class="setting-row">
+        <span class="group-title">Diagnostics</span>
+        <button class="btn paint-btn" id="btnCopyDiag">Copy</button>
+      </div>
+      <div class="update-card">
+        <div class="diag-grid">
+          <span class="k">FPS</span><span class="v" id="diagFps">-</span>
+          <span class="k">HID</span><span class="v" id="diagHid">-</span>
+          <span class="k">Screen</span><span class="v" id="diagScreen">-</span>
+          <span class="k">RawInput</span><span class="v" id="diagInput">-</span>
+          <span class="k">FFT</span><span class="v" id="diagFft">-</span>
+        </div>
+        <div id="diagError" class="update-err hidden"></div>
       </div>
     </div>
     <button class="btn primary" id="btnQuitAll" style="width:100%">
@@ -867,17 +916,30 @@
 
       <div class="group hidden" id="grpPaint">
         <div class="group-title">Brush</div>
+        <div class="seg stretch" id="paintTools">
+          <button data-tool="paint" class="active">Paint</button>
+          <button data-tool="pick">Pick</button>
+          <button data-tool="select">Select</button>
+        </div>
         <div class="row">
-          <label class="color-chip" title="Brush Color"><input type="color" id="paintColor" value="#d93036"></label>
-          <button class="icon-btn" id="btnFill" title="Fill All">
+          <label class="color-chip" title="Primary Brush / Gradient Start"><input type="color" id="paintColor" value="#d93036"></label>
+          <span class="paint-sep">&rarr;</span>
+          <label class="color-chip" title="Gradient End Color"><input type="color" id="paintColor2" value="#3b82f6"></label>
+          <button class="icon-btn" id="btnFill" title="Fill (Selection or All)">
             <svg viewBox="0 0 24 24"><path d="M19 11l-8-8-8.6 8.6a2 2 0 0 0 0 2.8l5.2 5.2c.8.8 2 .8 2.8 0L19 11z"/><path d="M20 14c1.3 1.7 2 3 2 4a2 2 0 1 1-4 0c0-1 .7-2.3 2-4z"/></svg>
           </button>
-          <button class="icon-btn" id="btnClear" title="Clear All">
+          <button class="icon-btn" id="btnClear" title="Clear (Selection or All)">
             <svg viewBox="0 0 24 24"><path d="M20 20H7L3 16a2 2 0 0 1 0-2.8L13.2 3a2 2 0 0 1 2.8 0l5 5a2 2 0 0 1 0 2.8L11.8 20"/></svg>
           </button>
           <button class="icon-btn" id="btnUndo" title="Undo (Ctrl+Z)">
             <svg viewBox="0 0 24 24"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
           </button>
+        </div>
+        <div class="row">
+          <button class="btn paint-btn" id="btnGradLinear" title="Apply linear gradient left to right">Linear</button>
+          <button class="btn paint-btn" id="btnGradRadial" title="Apply radial gradient from center">Radial</button>
+          <button class="btn paint-btn" id="btnMirror" title="Mirror left half to right half">Mirror</button>
+          <button class="btn paint-btn hidden" id="btnClearSel" title="Clear key selection">Clear Sel</button>
         </div>
         <div class="row" id="swatches"></div>
       </div>
@@ -917,6 +979,17 @@
         </div>
         <div class="seg stretch" id="tonalityTabs"></div>
       </div>
+
+      <div class="group" id="grpOverlay">
+        <div class="group-title">Reactive Overlay</div>
+        <div class="seg stretch" id="overlayTabs">
+          <button data-overlay="none" class="active">None</button>
+          <button data-overlay="ripple">Ripple</button>
+          <button data-overlay="spark">Spark</button>
+          <button data-overlay="trace">Trace</button>
+          <button data-overlay="swift">Swift</button>
+        </div>
+      </div>
     </aside>
   </section>
 
@@ -940,8 +1013,11 @@ let effects = [];
 let activeCategory = "all";
 let searchQuery = "";
 let currentState = { running: true, effect: { id: "rd-stream", speed: 1, brightness: 1, color: "#d93036", colorful: true, direction: "right", tonality: "original", vibrancy: 1 } };
-let currentSettings = { closeBehavior: "ask", autostart: false };
+let currentSettings = { closeBehavior: "ask", autostart: false, startMinimized: false };
 let painting = false;
+let paintTool = "paint";
+let selectedKeys = new Set();
+let lastDiag = null;
 let lastFrame = [];
 let undoStack = [];
 let shuttingDown = false;
@@ -1006,6 +1082,128 @@ function pushUndo() {
   }
 }
 
+function hexToRgb(hex) {
+  const h = (hex || "#000000").replace("#", "");
+  return [parseInt(h.slice(0, 2), 16) || 0, parseInt(h.slice(2, 4), 16) || 0, parseInt(h.slice(4, 6), 16) || 0];
+}
+
+function rgbArrToHex(rgb) {
+  return "#" + rgb.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("");
+}
+
+function lerpHex(hexA, hexB, t) {
+  const u = Math.max(0, Math.min(1, t));
+  const a = hexToRgb(hexA);
+  const b = hexToRgb(hexB);
+  return rgbArrToHex([a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u]);
+}
+
+function syncSelectionUi() {
+  layout.forEach((k) => {
+    const el = document.getElementById("key-" + k.ledIndex);
+    if (el) el.classList.toggle("selected", selectedKeys.has(k.ledIndex));
+  });
+  const btnClr = document.getElementById("btnClearSel");
+  if (btnClr) {
+    btnClr.classList.toggle("hidden", selectedKeys.size === 0);
+    if (selectedKeys.size > 0) btnClr.textContent = `Clear Sel (${selectedKeys.size})`;
+  }
+}
+
+function setPaintTool(tool) {
+  paintTool = tool;
+  document.querySelectorAll("#paintTools button").forEach((b) => {
+    b.classList.toggle("active", b.dataset.tool === tool);
+  });
+}
+
+function targetKeyIndices() {
+  if (selectedKeys.size > 0) return Array.from(selectedKeys);
+  return layout.map((k) => k.ledIndex);
+}
+
+function applyPaintUpdates(updates) {
+  pushUndo();
+  api("POST", "/api/perkey", { updates });
+  if (currentState.effect.id !== "custom") {
+    currentState.effect.id = "custom";
+    syncControls();
+    renderEffects();
+  }
+}
+
+function applyGradient(mode) {
+  const c1 = document.getElementById("paintColor").value;
+  const c2 = document.getElementById("paintColor2").value;
+  const targets = targetKeyIndices();
+  if (!targets.length) return;
+  const updates = {};
+  if (mode === "linear") {
+    let minX = Infinity, maxX = -Infinity;
+    targets.forEach((idx) => {
+      const k = layout[idx];
+      if (!k) return;
+      const cx = k.x + k.width * 0.5;
+      if (cx < minX) minX = cx;
+      if (cx > maxX) maxX = cx;
+    });
+    const span = Math.max(0.01, maxX - minX);
+    targets.forEach((idx) => {
+      const k = layout[idx];
+      if (!k) return;
+      updates[idx] = lerpHex(c1, c2, (k.x + k.width * 0.5 - minX) / span);
+    });
+  } else {
+    let sumX = 0, sumY = 0, count = 0;
+    targets.forEach((idx) => {
+      const k = layout[idx];
+      if (!k) return;
+      sumX += k.x + k.width * 0.5;
+      sumY += k.row;
+      count += 1;
+    });
+    const ox = count ? sumX / count : 7.5;
+    const oy = count ? sumY / count : 2.0;
+    let maxD = 0.01;
+    targets.forEach((idx) => {
+      const k = layout[idx];
+      if (!k) return;
+      const d = Math.hypot(k.x + k.width * 0.5 - ox, (k.row - oy) * 1.5);
+      if (d > maxD) maxD = d;
+    });
+    targets.forEach((idx) => {
+      const k = layout[idx];
+      if (!k) return;
+      const d = Math.hypot(k.x + k.width * 0.5 - ox, (k.row - oy) * 1.5);
+      updates[idx] = lerpHex(c1, c2, d / maxD);
+    });
+  }
+  applyPaintUpdates(updates);
+}
+
+function mirrorLeftToRight() {
+  if (lastFrame.length !== layout.length) return;
+  const updates = {};
+  layout.forEach((k) => {
+    const cx = k.x + k.width * 0.5;
+    if (cx <= 7.5) return;
+    const mirrorX = 15.0 - cx;
+    let best = null, bestDist = Infinity;
+    layout.forEach((cand) => {
+      if (cand.row !== k.row) return;
+      const d = Math.abs(cand.x + cand.width * 0.5 - mirrorX);
+      if (d < bestDist) {
+        bestDist = d;
+        best = cand;
+      }
+    });
+    if (best && lastFrame[best.ledIndex]) {
+      updates[k.ledIndex] = lastFrame[best.ledIndex];
+    }
+  });
+  applyPaintUpdates(updates);
+}
+
 function buildKeyboard() {
   const board = document.getElementById("keyboard");
   board.innerHTML = "";
@@ -1026,21 +1224,43 @@ function buildKeyboard() {
 
     el.onpointerdown = (e) => {
       e.preventDefault();
-      const eid = currentState.effect?.id || "";
-      if (eid.startsWith("reactive-") || eid.startsWith("game-") || eid === "rd-trace" || eid === "rd-ripple" || eid === "rd-swift" || eid === "typing-heatmap" || eid === "kpm-tachometer") {
+      const meta = getActiveEffectMeta();
+      const eff = currentState.effect || {};
+      const eid = eff.id || "";
+      if (meta.reactive || eid.startsWith("game-")) {
         api("POST", "/api/key-sim", { ledIndex: k.ledIndex });
-      } else {
-        pushUndo();
-        painting = true;
-        paintKey();
-        if (eid !== "custom") {
-          currentState.effect.id = "custom";
-          syncControls();
-          renderEffects();
-        }
+        return;
+      }
+      if (paintTool === "pick") {
+        const picked = lastFrame[k.ledIndex];
+        if (picked) document.getElementById("paintColor").value = picked;
+        setPaintTool("paint");
+        return;
+      }
+      if (paintTool === "select" || e.shiftKey) {
+        if (selectedKeys.has(k.ledIndex)) selectedKeys.delete(k.ledIndex);
+        else selectedKeys.add(k.ledIndex);
+        syncSelectionUi();
+        return;
+      }
+      // When a reactive overlay is active on a non-custom effect, preview clicks trigger the overlay
+      if (eff.overlay && eff.overlay !== "none" && eid !== "custom") {
+        api("POST", "/api/key-sim", { ledIndex: k.ledIndex });
+        return;
+      }
+      pushUndo();
+      painting = true;
+      paintKey();
+      if (eid !== "custom") {
+        currentState.effect.id = "custom";
+        syncControls();
+        renderEffects();
       }
     };
-    el.onpointerenter = () => { if (painting) paintKey(); };
+    el.onpointerenter = () => {
+      if (!painting) return;
+      if (paintTool === "paint") paintKey();
+    };
     board.appendChild(el);
   });
   window.addEventListener("pointerup", () => { painting = false; });
@@ -1143,6 +1363,13 @@ function syncControls() {
   document.getElementById("rowColorControls").classList.toggle("hidden", !anyRowCtrl);
   document.getElementById("grpColorDir").classList.toggle("hidden", !(anyRowCtrl || hasTonality));
 
+  const showOverlay = !meta.reactive && meta.category !== "game";
+  document.getElementById("grpOverlay").classList.toggle("hidden", !showOverlay);
+  const activeOverlay = eff.overlay || "none";
+  document.querySelectorAll("#overlayTabs button").forEach((b) => {
+    b.classList.toggle("active", b.dataset.overlay === activeOverlay);
+  });
+
   document.getElementById("rngSpeed").value = eff.speed ?? 1;
   document.getElementById("valSpeed").textContent = (eff.speed ?? 1).toFixed(1) + "x";
   document.getElementById("rngBright").value = eff.brightness ?? 1;
@@ -1172,9 +1399,27 @@ function syncControls() {
 
 function syncSettingsUi() {
   document.getElementById("toggleAutostart").classList.toggle("on", Boolean(currentSettings.autostart));
+  document.getElementById("toggleStartMin").classList.toggle("on", Boolean(currentSettings.startMinimized));
   document.querySelectorAll("#closeModeTabs button").forEach((b) => {
     b.classList.toggle("active", b.dataset.close === currentSettings.closeBehavior);
   });
+}
+
+async function loadDiagnostics() {
+  if (shuttingDown) return;
+  try {
+    const d = await api("GET", "/api/diagnostics");
+    lastDiag = d;
+    document.getElementById("diagFps").textContent = `${d.fpsActual ?? 0} / ${d.fpsTarget ?? 30}`;
+    document.getElementById("diagHid").textContent = `${d.framesSent ?? 0} ok / ${d.framesFailed ?? 0} fail`;
+    document.getElementById("diagScreen").textContent = (d.screenBackend || "idle").toUpperCase();
+    document.getElementById("diagInput").textContent = d.keyCaptureActive ? `${d.keyCaptureEvents ?? 0} ev` : "paused";
+    document.getElementById("diagFft").textContent = d.fftActive ? `${d.fftSampleRate} Hz` : "idle";
+    const err = d.lastHidError || d.screenError || d.fftError || d.keyCaptureError || "";
+    const errEl = document.getElementById("diagError");
+    errEl.textContent = err;
+    errEl.classList.toggle("hidden", !err);
+  } catch (e) {}
 }
 
 function syncUpdateUi() {
@@ -1423,23 +1668,48 @@ async function init() {
   document.getElementById("modeSingle").onclick = () => sendEffectUpdate({ colorful: false });
   document.getElementById("dirLeft").onclick = () => sendEffectUpdate({ direction: "left" });
   document.getElementById("dirRight").onclick = () => sendEffectUpdate({ direction: "right" });
+  document.querySelectorAll("#overlayTabs button").forEach((b) => {
+    b.onclick = () => sendEffectUpdate({ overlay: b.dataset.overlay });
+  });
 
   document.getElementById("btnPower").onclick = async () => {
     currentState = await api("POST", currentState.running ? "/api/effect/stop" : "/api/effect/run", {});
     syncControls();
   };
   document.getElementById("btnFill").onclick = () => {
-    pushUndo();
     const hex = document.getElementById("paintColor").value;
-    api("POST", "/api/perkey", { colors: Array(layout.length).fill(hex) });
+    if (selectedKeys.size > 0) {
+      const updates = {};
+      selectedKeys.forEach((idx) => { updates[idx] = hex; });
+      applyPaintUpdates(updates);
+    } else {
+      pushUndo();
+      api("POST", "/api/perkey", { colors: Array(layout.length).fill(hex) });
+    }
   };
   document.getElementById("btnClear").onclick = () => {
-    pushUndo();
-    api("POST", "/api/perkey", { colors: Array(layout.length).fill("#000000") });
+    if (selectedKeys.size > 0) {
+      const updates = {};
+      selectedKeys.forEach((idx) => { updates[idx] = "#000000"; });
+      applyPaintUpdates(updates);
+    } else {
+      pushUndo();
+      api("POST", "/api/perkey", { colors: Array(layout.length).fill("#000000") });
+    }
   };
   document.getElementById("btnUndo").onclick = () => {
     if (!undoStack.length) return;
     api("POST", "/api/perkey", { colors: undoStack.pop() });
+  };
+  document.querySelectorAll("#paintTools button").forEach((b) => {
+    b.onclick = () => setPaintTool(b.dataset.tool);
+  });
+  document.getElementById("btnGradLinear").onclick = () => applyGradient("linear");
+  document.getElementById("btnGradRadial").onclick = () => applyGradient("radial");
+  document.getElementById("btnMirror").onclick = mirrorLeftToRight;
+  document.getElementById("btnClearSel").onclick = () => {
+    selectedKeys.clear();
+    syncSelectionUi();
   };
 
   const profDropdown = document.getElementById("profileDropdown");
@@ -1525,7 +1795,9 @@ async function init() {
     profPop.classList.add("hidden");
     btnSaveProf.classList.remove("active");
     setPop.classList.toggle("hidden");
-    btnSet.classList.toggle("active", !setPop.classList.contains("hidden"));
+    const open = !setPop.classList.contains("hidden");
+    btnSet.classList.toggle("active", open);
+    if (open) loadDiagnostics();
   };
   document.addEventListener("click", (e) => {
     if (!setPop.contains(e.target) && e.target !== btnSet) {
@@ -1543,6 +1815,20 @@ async function init() {
   document.getElementById("toggleAutostart").onclick = async () => {
     currentSettings = await api("POST", "/api/settings", { autostart: !currentSettings.autostart });
     syncSettingsUi();
+  };
+  document.getElementById("toggleStartMin").onclick = async () => {
+    currentSettings = await api("POST", "/api/settings", { startMinimized: !currentSettings.startMinimized });
+    syncSettingsUi();
+  };
+  document.getElementById("btnCopyDiag").onclick = async () => {
+    await loadDiagnostics();
+    if (!lastDiag) return;
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(lastDiag, null, 2));
+      const b = document.getElementById("btnCopyDiag");
+      b.textContent = "Copied";
+      setTimeout(() => { b.textContent = "Copy"; }, 1200);
+    } catch (e) {}
   };
   document.querySelectorAll("#closeModeTabs button").forEach((b) => {
     b.onclick = async () => {

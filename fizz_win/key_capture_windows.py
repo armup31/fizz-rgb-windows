@@ -3,10 +3,12 @@ import sys
 import threading
 from typing import Callable, Dict, List, Optional, Set
 
+from .logger import get_logger
 from .protocol import PID, VID, VK_TO_INDEX
 
 IS_WINDOWS = sys.platform == "win32"
 THREAD_PRIORITY_ABOVE_NORMAL = 1
+_log = get_logger("key_capture")
 
 RIM_TYPEKEYBOARD = 1
 RID_INPUT = 0x10000003
@@ -81,6 +83,9 @@ class WindowsKeyCapture:
         self._hwnd: Optional[int] = None
         self._pressed: Set[int] = set()
         self._vk_map: Dict[int, int] = dict(VK_TO_INDEX)
+        self.events_received = 0
+        self.last_device_path: Optional[str] = None
+        self.last_error: Optional[str] = None
 
     def set_active(self, active: bool) -> None:
         if active:
@@ -236,6 +241,9 @@ class WindowsKeyCapture:
                 return False
             match = device_path_matches_vid_pid(name_buf.value, self._vid, self._pid)
             device_cache[hdevice] = match
+            if match:
+                self.last_device_path = name_buf.value
+                _log.info("Matched K617 Raw Input device: %s", name_buf.value)
             return match
 
         def handle_raw_input(lparam: int) -> None:
@@ -258,6 +266,7 @@ class WindowsKeyCapture:
             kb = RAWKEYBOARD.from_buffer_copy(buf, header_size)
             if kb.VKey == 0xFF:
                 return
+            self.events_received += 1
             vk = resolve_raw_vk(int(kb.VKey), int(kb.MakeCode), int(kb.Flags))
             self._emit_key_event(vk, bool(kb.Flags & RI_KEY_BREAK))
 
@@ -284,6 +293,8 @@ class WindowsKeyCapture:
 
         hwnd = user32.CreateWindowExW(0, class_name, "FizzK617RawInput", 0, 0, 0, 0, 0, HWND_MESSAGE, None, hinst, None)
         if not hwnd:
+            self.last_error = f"CreateWindowExW failed (err={ctypes.get_last_error()})"
+            _log.error(self.last_error)
             return
         self._hwnd = hwnd
         if self._stop.is_set():
@@ -297,9 +308,12 @@ class WindowsKeyCapture:
         rid.dwFlags = RIDEV_INPUTSINK
         rid.hwndTarget = hwnd
         if not user32.RegisterRawInputDevices(ctypes.byref(rid), 1, ctypes.sizeof(RAWINPUTDEVICE)):
+            self.last_error = f"RegisterRawInputDevices failed (err={ctypes.get_last_error()})"
+            _log.error(self.last_error)
             user32.DestroyWindow(hwnd)
             self._hwnd = None
             return
+        self.last_error = None
 
         msg = wintypes.MSG()
         try:

@@ -5,9 +5,11 @@ import time
 from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
+from .logger import get_logger
 from .protocol import PERKEY_PACKET_LEN, PID, VID
 
 IS_WINDOWS = sys.platform == "win32"
+_log = get_logger("hid")
 
 
 @dataclass
@@ -331,6 +333,7 @@ class WindowsHidTransport(BaseHidTransport):
         self._tx_buf: Optional[ctypes.Array] = None
         self._consecutive_failures = 0
         self.frames_sent = 0
+        self.frames_failed = 0
         self.last_error: Optional[str] = None
 
     def _open_path(self, path: str) -> Optional[int]:
@@ -372,9 +375,11 @@ class WindowsHidTransport(BaseHidTransport):
                     self._tx_buf = None
                     self._consecutive_failures = 0
                     self.last_error = None
+                    _log.info("Connected HID %s (featureReportLen=%d)", candidate.path, candidate.feature_report_len)
                     return True
 
             self.last_error = "Found K617 device but could not open HID handle"
+            _log.warning(self.last_error)
             return False
 
     def _close_locked(self) -> None:
@@ -441,6 +446,9 @@ class WindowsHidTransport(BaseHidTransport):
                     time.sleep(0.002)
 
             self._consecutive_failures += 1
+            self.frames_failed += 1
+            _log.warning("%s (consecutive=%d)", self.last_error, self._consecutive_failures)
             if self._consecutive_failures >= 3:
+                _log.warning("Closing HID handle after 3 consecutive failures")
                 self._close_locked()
             return False

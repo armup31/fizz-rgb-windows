@@ -16,6 +16,7 @@ from . import __version__
 from .effects import EFFECT_CATALOG, EffectEngine
 from .hid_windows import BaseHidTransport, MockHidTransport, WindowsHidTransport
 from .key_capture_windows import WindowsKeyCapture
+from .logger import get_log_path, get_logger
 from .protocol import (
     KEY_COUNT,
     apply_tonality,
@@ -45,6 +46,7 @@ TARGET_FPS = 30.0
 RECONNECT_INTERVAL_S = 2.0
 AUTHOR_URL = "https://infinite.is-a.dev"
 IS_WINDOWS = sys.platform == "win32"
+_log = get_logger("daemon")
 
 
 def configure_windows_daemon_priority() -> None:
@@ -135,7 +137,12 @@ class SettingsStore:
     def __init__(self, path: Optional[Path] = None) -> None:
         self.path = path or (get_config_dir() / "settings.json")
         self._lock = threading.Lock()
-        self.data: dict = {"closeBehavior": "ask", "windowWidth": 1100, "windowHeight": 740}
+        self.data: dict = {
+            "closeBehavior": "ask",
+            "windowWidth": 1100,
+            "windowHeight": 740,
+            "startMinimized": False,
+        }
         self.load()
 
     def load(self) -> None:
@@ -181,10 +188,18 @@ class SettingsStore:
             with self._lock:
                 self.data["dismissedUpdateSha"] = str(val).strip() if val else ""
             dirty = True
+        if "startMinimized" in patch:
+            with self._lock:
+                self.data["startMinimized"] = bool(patch["startMinimized"])
+            dirty = True
         if dirty:
             self.save()
+        with self._lock:
+            start_min = bool(self.data.get("startMinimized", False))
         if "autostart" in patch:
-            set_windows_autostart(bool(patch["autostart"]))
+            set_windows_autostart(bool(patch["autostart"]), start_minimized=start_min)
+        elif "startMinimized" in patch and get_windows_autostart():
+            set_windows_autostart(True, start_minimized=start_min)
         return self.get_all()
 
 
@@ -262,6 +277,7 @@ class FizzDaemon:
         self._last_frame_rgb: List[Tuple[int, int, int]] = [(0, 0, 0)] * KEY_COUNT
         self._last_wire_frame: Optional[bytes] = None
         self._last_reconnect = 0.0
+        self._fps_actual = 0.0
         self._running = True
         self._key_capture = WindowsKeyCapture(
             on_press=self._handle_key_press,
@@ -372,10 +388,16 @@ class FizzDaemon:
         frame_interval = 1.0 / max(1.0, self.fps)
         next_tick = time.perf_counter()
         last_send_time = 0.0
+        last_loop_start = next_tick
         try:
             while not self._stop_event.is_set():
                 self._wake_event.clear()
                 tick_start = time.perf_counter()
+                loop_dt = tick_start - last_loop_start
+                last_loop_start = tick_start
+                if loop_dt > 0.001:
+                    inst_fps = min(120.0, 1.0 / loop_dt)
+                    self._fps_actual = inst_fps if self._fps_actual == 0.0 else (self._fps_actual * 0.85 + inst_fps * 0.15)
                 if not self.transport.is_connected():
                     if tick_start - self._last_reconnect >= RECONNECT_INTERVAL_S:
                         self._last_reconnect = tick_start
@@ -449,8 +471,36 @@ class FizzDaemon:
                     "direction": st.direction,
                     "tonality": st.tonality,
                     "vibrancy": st.vibrancy,
+                    "overlay": st.overlay,
                 },
             }
+
+    def diagnostics(self) -> dict:
+        connected = self.transport.is_connected()
+        device = self.transport.device_info() or {}
+        screen = self.engine.screen_status()
+        fft = self.engine.fft_audio_status()
+        return {
+            "version": __version__,
+            "platform": sys.platform,
+            "logPath": str(get_log_path()),
+            "connected": connected,
+            "devicePath": device.get("path"),
+            "fpsTarget": self.fps,
+            "fpsActual": round(self._fps_actual, 1),
+            "framesSent": int(getattr(self.transport, "frames_sent", 0)),
+            "framesFailed": int(getattr(self.transport, "frames_failed", 0)),
+            "lastHidError": getattr(self.transport, "last_error", None),
+            "screenBackend": screen.get("backend"),
+            "screenError": screen.get("error"),
+            "fftActive": fft.get("active"),
+            "fftSampleRate": fft.get("sampleRate"),
+            "fftError": fft.get("error"),
+            "keyCaptureActive": self._key_capture._active.is_set(),
+            "keyCaptureEvents": self._key_capture.events_received,
+            "keyCaptureDevice": self._key_capture.last_device_path,
+            "keyCaptureError": self._key_capture.last_error,
+        }
 
     def toggle_power(self) -> dict:
         with self._lock:
@@ -482,6 +532,8 @@ class FizzDaemon:
                 kwargs["tonality"] = params["tonality"]
             if "vibrancy" in params:
                 kwargs["vibrancy"] = params["vibrancy"]
+            if "overlay" in params:
+                kwargs["overlay"] = params["overlay"]
             prev_id = self.engine.state.effect_id
             self.engine.configure(**kwargs)
             if "effect" in params and self.engine.state.effect_id == prev_id:
@@ -536,6 +588,7 @@ class FizzDaemon:
                 "direction": st.direction,
                 "tonality": st.tonality,
                 "vibrancy": st.vibrancy,
+                "overlay": st.overlay,
                 "customColors": [rgb_to_hex(c) for c in st.custom_colors],
             }
         self.profiles.upsert(name, entry)
@@ -551,7 +604,9 @@ class FizzDaemon:
             with self._lock:
                 self.engine.set_custom_frame([parse_color(c) for c in entry["customColors"]])
         self.profiles.set_last_active(name)
-        res = self.run_effect(entry)
+        patch = dict(entry)
+        patch.setdefault("overlay", "none")
+        res = self.run_effect(patch)
         with self._lock:
             self.engine.trigger_transition()
         return res
@@ -630,6 +685,9 @@ def build_http_server(daemon: FizzDaemon, host: str = DEFAULT_HOST, port: int = 
                 return
             if path == "/api/update":
                 self._send_json(HTTPStatus.OK, daemon.update_status())
+                return
+            if path == "/api/diagnostics":
+                self._send_json(HTTPStatus.OK, daemon.diagnostics())
                 return
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
 
@@ -734,6 +792,7 @@ def run_daemon(
     dedupe_autostart_on_boot()
     enable_dpi_awareness()
     configure_windows_daemon_priority()
+    _log.info("Starting Fizz K617 daemon v%s (mock=%s, tray=%s, open_ui=%s)", __version__, mock, with_tray, open_ui)
 
     transport: BaseHidTransport = MockHidTransport() if mock else WindowsHidTransport()
     daemon = FizzDaemon(transport=transport, auto_check_updates=True)

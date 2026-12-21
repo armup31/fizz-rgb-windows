@@ -129,13 +129,26 @@ def cleanup_all_fizz_autostart() -> None:
             pass
 
 
+def get_windows_autostart_silent() -> bool:
+    if not IS_WINDOWS:
+        return False
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_REG_PATH, 0, winreg.KEY_READ) as key:
+            val, _ = winreg.QueryValueEx(key, RUN_REG_NAME)
+            return "--silent" in str(val).lower()
+    except OSError:
+        return False
+
+
 def dedupe_autostart_on_boot(app_dir: Optional[Path] = None) -> None:
     if not IS_WINDOWS:
         return
     files = _list_fizz_startup_files()
     entries = _list_fizz_run_entries()
     if files or len(entries) > 1 or (len(entries) == 1 and entries[0] != RUN_REG_NAME):
-        set_windows_autostart(True, app_dir=app_dir)
+        set_windows_autostart(True, app_dir=app_dir, start_minimized=get_windows_autostart_silent())
 
 
 def get_windows_autostart() -> bool:
@@ -144,7 +157,7 @@ def get_windows_autostart() -> bool:
     return bool(_list_fizz_run_entries() or _list_fizz_startup_files())
 
 
-def set_windows_autostart(enabled: bool, app_dir: Optional[Path] = None) -> bool:
+def set_windows_autostart(enabled: bool, app_dir: Optional[Path] = None, start_minimized: bool = False) -> bool:
     if not IS_WINDOWS:
         return False
     import winreg
@@ -154,7 +167,8 @@ def set_windows_autostart(enabled: bool, app_dir: Optional[Path] = None) -> bool
         target = app_dir or Path(__file__).resolve().parent.parent
         launcher = target / "launcher.pyw"
         pythonw = _resolve_pythonw()
-        cmd = f'"{pythonw}" "{launcher}" --tray --open-ui'
+        ui_flag = "--silent" if start_minimized else "--open-ui"
+        cmd = f'"{pythonw}" "{launcher}" --tray {ui_flag}'
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_REG_PATH, 0, winreg.KEY_SET_VALUE) as key:
             winreg.SetValueEx(key, RUN_REG_NAME, 0, winreg.REG_SZ, cmd)
         return True

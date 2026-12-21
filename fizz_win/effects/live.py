@@ -14,6 +14,7 @@ from .base import (
     add_rgb,
     lerp_rgb,
     register_effect,
+    scale_rgb,
 )
 
 
@@ -182,4 +183,107 @@ class BinaryClock(BaseEffect):
                     for k in K617_LAYOUT:
                         if k.row == row_idx + 1 and k.col == 4 + bit:
                             out[k.led_index] = col_rgb
+        return out
+
+
+@register_effect
+class FftBars(BaseEffect):
+    id = "fft-bars"
+    name = "FFT Spectrum Bars"
+    category = "live"
+    supports = S_LIVE_FULL
+    default_colorful = True
+    tip = "Real WASAPI loopback FFT bars (bass left to treble right)"
+
+    def render(self, ctx: EffectContext) -> List[RGB]:
+        sensor = ctx.fft_audio if ctx.fft_audio is not None else ctx.audio
+        sample = sensor.sample(ctx.now)
+        bands = sample[2]
+        out: List[RGB] = []
+        for k in K617_LAYOUT:
+            col = min(14, int(k.x + k.width * 0.5))
+            lvl = bands[col] * 5.0
+            h = 4 - k.row
+            if h < lvl:
+                frac = max(0.25, min(1.0, lvl - h))
+                out.append(ctx.pick_color((col / 15.0) * 0.72, frac))
+            else:
+                out.append(OFF)
+        return out
+
+
+@register_effect
+class FftBassPulse(BaseEffect):
+    id = "fft-bass"
+    name = "FFT Bass Pulse"
+    category = "live"
+    supports = S_LIVE_FULL
+    default_colorful = True
+    tip = "Shockwave driven by real sub-bass and onset detection"
+
+    def reset(self) -> None:
+        self._rings: List[dict] = []
+
+    def render(self, ctx: EffectContext) -> List[RGB]:
+        sensor = ctx.fft_audio if ctx.fft_audio is not None else ctx.audio
+        sample = sensor.sample(ctx.now)
+        peak, beat = sample[0], sample[1]
+        bass = sample[3] if len(sample) > 3 else peak
+        treble = sample[5] if len(sample) > 5 else peak * 0.5
+
+        if beat > 0.28 and (not self._rings or self._rings[-1]["r"] > 1.8):
+            self._rings.append({"r": 0.0, "hue": (ctx.now * 0.22) % 1.0, "amp": min(1.0, 0.55 + beat)})
+        for ring in self._rings:
+            ring["r"] += ctx.dt * 15.5
+        self._rings = [r for r in self._rings if r["r"] < 11.5]
+
+        out = [OFF] * KEY_COUNT
+        for i, k in enumerate(K617_LAYOUT):
+            cx = k.x + k.width * 0.5
+            d = math.hypot(cx - 7.5, (k.row - 2.0) * 1.5)
+            col = OFF
+            if d < 2.2 and bass > 0.05:
+                col = add_rgb(col, ctx.pick_color(0.02 + bass * 0.08, min(1.0, bass * 1.1)))
+            if d > 5.8 and treble > 0.12:
+                col = add_rgb(col, ctx.pick_color(0.55, treble * 0.55))
+            for ring in self._rings:
+                band = max(0.0, 1.0 - abs(d - ring["r"]) * 0.85) * max(0.0, 1.0 - ring["r"] / 11.5) * ring["amp"]
+                if band > 0.02:
+                    col = add_rgb(col, ctx.pick_color(ring["hue"], band))
+            out[i] = col
+        return out
+
+
+@register_effect
+class FftWave(BaseEffect):
+    id = "fft-wave"
+    name = "FFT Frequency Wave"
+    category = "live"
+    supports = S_LIVE_FULL
+    default_colorful = True
+    tip = "Bass left, mids center, highs right painted smoothly across keys"
+
+    def render(self, ctx: EffectContext) -> List[RGB]:
+        sensor = ctx.fft_audio if ctx.fft_audio is not None else ctx.audio
+        sample = sensor.sample(ctx.now)
+        peak, bands = sample[0], sample[2]
+        bass = sample[3] if len(sample) > 3 else peak
+        mid = sample[4] if len(sample) > 4 else peak
+        treble = sample[5] if len(sample) > 5 else peak
+        out: List[RGB] = []
+        for k in K617_LAYOUT:
+            nx = (k.x + k.width * 0.5) / MAX_X
+            col_idx = min(14, int(k.x + k.width * 0.5))
+            if nx < 0.5:
+                macro = lerp_rgb((255, 45, 55), (160, 75, 255), nx * 2.0)
+                energy = bass * (1.0 - nx) + mid * nx
+            else:
+                macro = lerp_rgb((160, 75, 255), (30, 215, 255), (nx - 0.5) * 2.0)
+                energy = mid * (1.0 - (nx - 0.5) * 2.0) + treble * ((nx - 0.5) * 2.0)
+            lvl = max(0.0, min(1.0, bands[col_idx] * 0.65 + energy * 0.45))
+            v = lvl * (1.0 - abs(k.row - 2.0) * 0.14)
+            if ctx.state.colorful:
+                out.append(scale_rgb(macro, v) if v > 0.02 else OFF)
+            else:
+                out.append(scale_rgb(ctx.state.color, v) if v > 0.02 else OFF)
         return out

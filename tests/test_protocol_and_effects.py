@@ -25,6 +25,7 @@ from fizz_win.key_capture_windows import (
     device_path_matches_vid_pid,
     resolve_raw_vk,
 )
+from fizz_win.sensors_windows import _FftAnalyzer
 from fizz_win.tray_windows import _TrayMenuLayout, _compute_popup_pos
 from fizz_win.protocol import (
     K617_LAYOUT,
@@ -136,6 +137,7 @@ class TestEffectsAndDaemon(unittest.TestCase):
                 e1._transition_pending = e2._transition_pending = False
                 for e in (e1, e2):
                     e._audio.sample = lambda _now: (0.8, 0.9, [0.75] * 15)
+                    e._fft_audio.sample = lambda _now: (0.8, 0.9, [0.75] * 15, 0.85, 0.65, 0.45)
                     e._sys.read_cursor_norm = lambda _now: (0.5, 0.5)
                     e.on_key_press(KEY_ID_TO_INDEX["W"], now=10.0)
                 f1, f2, t = e1.render(10.05), e2.render(10.05), 10.1
@@ -255,6 +257,80 @@ class TestEffectsAndDaemon(unittest.TestCase):
                 sent = transport.frames_sent - start_frames
                 self.assertGreaterEqual(sent, 13, msg=f"Expected ~16 frames in 0.55s at 30fps, got {sent}")
             finally:
+                daemon.stop()
+
+    def test_fft_analyzer_separates_bass_and_treble(self) -> None:
+        import math
+
+        sr = 48000
+        a_bass = _FftAnalyzer(fft_size=1024, sample_rate=sr, band_count=15)
+        bass_sig = [0.6 * math.sin(2.0 * math.pi * 100.0 * i / sr) for i in range(1024)]
+        _, _, _, bass_lo, mid_lo, treb_lo = a_bass.process(bass_sig)
+        self.assertGreater(bass_lo, treb_lo)
+        self.assertGreater(bass_lo, mid_lo)
+
+        a_hi = _FftAnalyzer(fft_size=1024, sample_rate=sr, band_count=15)
+        hi_sig = [0.6 * math.sin(2.0 * math.pi * 6000.0 * i / sr) for i in range(1024)]
+        _, _, _, bass_hi, mid_hi, treb_hi = a_hi.process(hi_sig)
+        self.assertGreater(treb_hi, bass_hi)
+        self.assertGreater(treb_hi, mid_hi)
+
+    def test_overlay_layering_fft_live_and_diagnostics(self) -> None:
+        # FFT effects live in 'live' and the temporary 'new' tab is gone
+        self.assertFalse(any(e["category"] == "new" for e in EFFECT_CATALOG))
+        for eid in ("fft-bars", "fft-bass", "fft-wave"):
+            self.assertEqual(EFFECT_BY_ID[eid]["category"], "live")
+
+        # Universal overlay layers cleanly on top of any non-reactive base effect
+        eng = EffectEngine()
+        for base_id in ("rd-normally-on", "theme-aurora", "custom"):
+            eng.configure(effect_id=base_id, color=(100, 0, 200), colorful=False, overlay="ripple")
+            eng._transition_pending = False
+            if base_id == "custom":
+                eng.set_custom_frame([(40, 80, 120)] * KEY_COUNT)
+            idle = eng.render(50.0)
+            self.assertTrue(any(c != OFF for c in idle), msg=f"{base_id} idle base should stay lit")
+            eng.on_key_press(KEY_ID_TO_INDEX["W"], now=50.01)
+            hit = eng.render(50.02)
+            self.assertNotEqual(hit, idle, msg=f"overlay failed to brighten {base_id}")
+        eng.shutdown()
+
+        # Overlay toggles Raw Input gating, persists in profiles, and diagnostics responds
+        with tempfile.TemporaryDirectory() as td:
+            settings = SettingsStore(Path(td) / "settings.json")
+            self.assertFalse(settings.get_all()["startMinimized"])
+            daemon = FizzDaemon(
+                transport=MockHidTransport(),
+                profile_store=ProfileStore(Path(td) / "profiles.json"),
+                settings_store=settings,
+                fps=30.0,
+            )
+            daemon.start()
+            server = build_http_server(daemon, host="127.0.0.1", port=0)
+            port = server.server_address[1]
+            t = threading.Thread(target=server.serve_forever, daemon=True)
+            t.start()
+            try:
+                daemon.run_effect({"effect": "rd-stream", "overlay": "none"})
+                self.assertFalse(daemon._key_capture._active.is_set())
+                daemon.run_effect({"effect": "rd-stream", "overlay": "spark"})
+                self.assertTrue(daemon._key_capture._active.is_set())
+                daemon.save_profile("stream_spark")
+                daemon.run_effect({"effect": "rd-stream", "overlay": "none"})
+                self.assertFalse(daemon._key_capture._active.is_set())
+                daemon.activate_profile("stream_spark")
+                self.assertEqual(daemon.status()["effect"]["overlay"], "spark")
+                self.assertTrue(daemon._key_capture._active.is_set())
+
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/diagnostics") as r:
+                    d = json.loads(r.read().decode("utf-8"))
+                    self.assertIn("fpsActual", d)
+                    self.assertIn("screenBackend", d)
+                    self.assertIn("framesSent", d)
+                    self.assertIn("logPath", d)
+            finally:
+                server.shutdown()
+                server.server_close()
                 daemon.stop()
 
     def test_updater_zip_check_dismiss_and_apply(self) -> None:

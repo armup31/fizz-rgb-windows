@@ -66,6 +66,7 @@ class EffectState:
     direction: str = "right"
     tonality: str = "original"
     vibrancy: float = 1.0
+    overlay: str = "none"
     custom_colors: List[RGB] = field(default_factory=lambda: [OFF] * KEY_COUNT)
 
 
@@ -80,6 +81,7 @@ class EffectContext:
     sys: object
     audio: object
     screen: object
+    fft_audio: object = None
 
     def pick_color(self, hue: float, val: float = 1.0) -> RGB:
         if val <= 0.004:
@@ -120,6 +122,7 @@ class BaseEffect:
             "category": cls.category,
             "supports": list(cls.supports),
             "tip": cls.tip,
+            "reactive": cls.on_key_press is not BaseEffect.on_key_press,
         }
         if cls.keys is not None:
             meta["keys"] = list(cls.keys)
